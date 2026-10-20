@@ -26,9 +26,13 @@ class TetrisAgent:
         """
         self.env = env
 
+        # Narrow the generic action space to Discrete so Pylance recognizes its n attribute.
+        assert isinstance(env.action_space, gym.spaces.Discrete)
+        action_space = env.action_space
+        
         # Q-table: maps (state, action) to expected reward
         # defaultdict automatically creates entries with zeros for new states
-        self.q_values = defaultdict(lambda: np.zeros(env.action_space.n))
+        self.q_values = defaultdict(lambda: np.zeros(action_space.n))
 
         self.lr = learning_rate
         self.discount_factor = discount_factor  # How much we care about future rewards
@@ -41,7 +45,7 @@ class TetrisAgent:
         # Track learning progress
         self.training_error = []
 
-    def get_action(self, obs: tuple[int, int, bool]) -> int: # Policy is epsilon-greedy
+    def get_action(self, obs) -> int: # Policy is epsilon-greedy
         if np.random.random() < self.epsilon:
             return self.env.action_space.sample()
         else:
@@ -49,11 +53,11 @@ class TetrisAgent:
 
     def update(
         self,
-        obs: tuple[int, int, bool],
+        obs,
         action: int,
-        reward: float,
+        reward,
         terminated: bool,
-        next_obs: tuple[int, int, bool],
+        next_obs,
     ):
         """Update Q-value based on experience.
 
@@ -91,7 +95,7 @@ final_epsilon = 0.1         # Always keep some exploration
 gym.register_envs(ale_py)
 
 # Create environment and agent
-env = gym.make("ALE/Tetris-v5")
+env = gym.make("ALE/Breakout-v5")
 env = gym.wrappers.RecordEpisodeStatistics(env, buffer_length=n_episodes)
 
 agent = TetrisAgent(
