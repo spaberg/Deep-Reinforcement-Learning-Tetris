@@ -8,9 +8,11 @@ authors = [
 ]
 requires-python = ">=3.13"
 dependencies = [
+    "ale-py>=0.12.1",
     "gymnasium>=1.4.0",
     "matplotlib>=3.11.2",
     "numpy>=2.5.4",
+    "tqdm>=4.70.1",
 ]
 
 [project.scripts]
