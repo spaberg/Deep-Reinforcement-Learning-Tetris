@@ -49,7 +49,6 @@ class TetrisAgent:
         self.training_error = []
 
     def get_action(self, obs: Observation) -> int: # Policy is epsilon-greedy
-    def get_action(self, obs) -> int: # Policy is epsilon-greedy
         if np.random.random() < self.epsilon:
             return self.env.action_space.sample()
         else:
@@ -58,7 +57,6 @@ class TetrisAgent:
     def update(
         self,
         obs: Observation,
-        obs,
         action: int,
         reward,
         terminated: bool,
