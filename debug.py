@@ -18,13 +18,18 @@ env = AtariPreprocessing(
 )
 obs, info = env.reset(seed=42)
 print(obs.shape)
-print(pre_process(obs).shape)
-
+"""
 for step in range(1000):
     action = env.action_space.sample()
     obs, reward, terminated, truncated, info = env.step(action)
 
     if terminated or truncated:
         obs, info = env.reset()
-
+"""
 env.close()
+
+plt.figure(figsize=(5, 5))
+plt.imshow(obs, cmap="gray", vmin=0, vmax=255)
+plt.title(f"Grayscale observation: {obs.shape}")
+plt.axis("off")
+plt.show()
