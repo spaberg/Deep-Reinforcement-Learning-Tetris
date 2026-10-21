@@ -4,75 +4,62 @@ from gymnasium.wrappers import AtariPreprocessing
 from collections import defaultdict
 from tqdm import tqdm
 from matplotlib import pyplot as plt
-from model import TetrisAI, pre_process
+from model import TetrisAI, ReplayBuffer
 import ale_py
 from types_ import Observation
+import torch.nn as nn
+
 
 class TetrisAgent:
     def __init__(
         self,
         env: gym.Env,
-        learning_rate: float,
         initial_epsilon: float,
         epsilon_decay: float,
         final_epsilon: float,
-        model,
+        model: TetrisAI,
         discount_factor: float = 0.95,
     ):
-        """Initialize a Q-Learning agent.
-
-        Args:
-            env: The training environment
-            learning_rate: How quickly to update Q-values (0-1)
-            epsilon: Exploration rate (0-1)
-            discount_factor: How much to value future rewards (0-1)
-        """
         self.env = env
-
-        # Narrow the generic action space to Discrete so Pylance recognizes its n attribute.
-        assert isinstance(env.action_space, gym.spaces.Discrete)
-        action_space = env.action_space
-        
-        # Q-table: maps (state, action) to expected reward
-        # defaultdict automatically creates entries with zeros for new states
-        self.q_values = defaultdict(lambda: np.zeros(action_space.n))
-
-        self.lr = learning_rate
-        self.discount_factor = discount_factor  # How much we care about future rewards
-
-        # Exploration parameters
+        self.discount_factor = discount_factor
         self.epsilon = initial_epsilon
         self.epsilon_decay = epsilon_decay
         self.final_epsilon = final_epsilon
+        self.model = model
 
-        # Track learning progress
-        self.training_error = []
-
-    def get_action(self, obs: Observation) -> int: # Policy is epsilon-greedy
+    def get_action(self, obs: np.ndarray) -> int:  # epsilon greedy policy
         if np.random.random() < self.epsilon:
             return self.env.action_space.sample()
-        else:
-            return int(np.argmax(self.q_values[obs.tobytes()]))
 
-    def update(
-            self,
-            obs: Observation,
-            action: int,
-            reward: float,
-            terminated: bool,
-            next_obs: Observation,
-    ):
+        self.model.model.eval()
         q_values = self.model.predict(obs)
+        action = q_values.argmax(dim=1).item()
+        self.model.model.train()
+        return action
+
+    def update(self, batch):
+        """
+        Perform one DQN gradient update.
+
+        batch = (states, actions, rewards, next_states, terminated)
+        Each item contains a minibatch sampled from replay memory.
+        """
+        observations, actions, rewards, next_observations, terminated = batch
+        q_values = self.model.predict(observations).gather(1, actions.unsqueeze(1)).squeeze(1)
+
+        next_q_values = self.target_model.predict(next_observations).max(dim=1).values
+
+        targets = rewards + self.discount_factor * (1.0 - terminated) * next_q_values
+        loss = self.model.train(q_values, targets)
+        return loss
 
     def decay_epsilon(self):
         """Reduce exploration rate after each episode."""
-        self.epsilon = max(self.final_epsilon, self.epsilon - self.epsilon_decay)
+        self.epsilon = max(
+            self.final_epsilon,
+            self.epsilon - self.epsilon_decay,
+        )
 
-learning_rate = 0.001        # How fast to learn (higher = faster but less stable)
-n_episodes = 1000        # Number of games to practice
-start_epsilon = 1.0         # Start with 100% random actions
-epsilon_decay = start_epsilon / (n_episodes / 2)  # Reduce exploration over time
-final_epsilon = 0.1         # Always keep some exploration
 
 gym.register_envs(ale_py)
 
@@ -86,29 +73,54 @@ env = AtariPreprocessing(
     frame_skip=1,
     scale_obs=True, # normalizes pixel values to [0,1] (divide by 255)
 )
+
+n_episodes = 1000
 env = gym.wrappers.RecordEpisodeStatistics(env, buffer_length=n_episodes)
 
-agent = TetrisAgent(env, learning_rate, start_epsilon, epsilon_decay, final_epsilon)
+model = TetrisAI(
+    batch_size=32,
+    target_update_frequency=1000,
+    learning_rate=0.01
+)
+agent = TetrisAgent(
+    env=env,
+    initial_epsilon=1.0,
+    epsilon_decay=0.001,
+    final_epsilon=0.05,
+    model=model,
+    discount_factor=0.99,
+)
+
+replay_buffer = ReplayBuffer(
+    capacity=10000,
+    obs_shape=(84, 84),
+)
 
 for episode in tqdm(range(n_episodes)):
     obs, info = env.reset()
-    state = pre_process(obs)
     done = False
 
     while not done:
         action = agent.get_action(obs)
-
-        # Take action and observe result
         next_obs, reward, terminated, truncated, info = env.step(action)
 
-        # Learn from this experience
-        agent.update(obs, action, reward, terminated, next_obs)
+        replay_buffer.add(
+            state=obs,
+            action=action,
+            reward=reward,
+            next_state=next_obs,
+            terminated=terminated,
+        )
 
-        # Move to next state
+        if len(replay_buffer) >= model.batch_size:
+            batch = replay_buffer.sample_uniform(model.batch_size)
+            loss = agent.update(obs, action, reward, terminated, next_obs)
+            if model.step % 1000 == 0:
+                print(f"Step: {model.step}, Loss: {loss:.4f}")
+
         done = terminated or truncated
         obs = next_obs
 
-    # Reduce exploration rate (agent becomes less random over time)
     agent.decay_epsilon()
 
 def get_moving_avgs(arr, window, convolution_mode):
@@ -118,7 +130,7 @@ def get_moving_avgs(arr, window, convolution_mode):
         np.ones(window),
         mode=convolution_mode
     ) / window
-
+"""
 # Smooth over a 500-episode window
 rolling_length = 500
 fig, axs = plt.subplots(ncols=3, figsize=(12, 5))
@@ -157,4 +169,4 @@ axs[2].set_ylabel("Temporal Difference Error")
 axs[2].set_xlabel("Step")
 
 plt.tight_layout()
-plt.show()
+plt.show()"""

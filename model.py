@@ -43,13 +43,16 @@ class TetrisAI:
     - Has methods to save, predict, and train the model.
     """
 
-    def __init__(self):
-        # Create the model
-        self.model = TetrisNet()
-
-        # Define the optimizer and loss function
-        self.optimizer = optim.Adam(self.model.parameters(), lr=0.003)
-        self.criterion = nn.MSELoss()
+    def __init__(self, batch_size, target_update_frequency, learning_rate):
+        self.batch_size = batch_size
+        self.target_update_frequency = target_update_frequency
+        self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        self.model = TetrisNet.to(self.device)
+        self.target_model = TetrisNet.to(self.device)
+        #self.target_model.eval()
+        self.optimizer = optim.Adam(self.model.parameters(), lr=learning_rate)
+        self.loss_fn = nn.MSELoss()
+        self.steps = 0
 
     def predict(self, obs: Observation) -> list[float]:  
         """
@@ -60,21 +63,66 @@ class TetrisAI:
             prediction = self.model(x)
         return prediction
 
-    def train(self, board: list[int], qvalues: list[float]) -> None:
-        """
-        Trains the model on one step using the given board as input and qvalues as the desired output.
-        """
+    def train(self, q_values, targets):
 
-        # Convert data to tensors
-        x = torch.tensor([board], dtype=torch.float32)
-        y = torch.tensor([qvalues], dtype=torch.float32)
-
-        # Zero the parameter gradients
+        loss = self.loss_fn(q_values, targets)
         self.optimizer.zero_grad()
-
-        # Forward + Backward + Optimize
-        predictions = self.model(x)
-        loss = self.criterion(predictions, y)
         loss.backward()
+        torch.nn.utils.clip_grad_norm_(
+            self.model.parameters(), max_norm=10.0
+        )
         self.optimizer.step()
+
+        self.steps += 1
+
+        # Periodically synchronize the target network
+        if self.steps % self.target_update_frequency == 0:
+            self.target_model.load_state_dict(
+                self.model.state_dict()
+            )
+        return loss.item()
+
+
+class ReplayBuffer:
+    def __init__(self, capacity: int, obs_shape=(84, 84)):
+        self.capacity = capacity
+
+        self.observations = np.zeros((capacity, *obs_shape), dtype=np.uint8)
+        self.next_observations = np.zeros((capacity, *obs_shape), dtype=np.uint8)
+        self.actions = np.zeros(capacity, dtype=np.uint8)
+        self.rewards = np.zeros(capacity, dtype=np.float32)
+        self.terminated = np.zeros(capacity, dtype=np.bool_)
+
+        self.position = 0
+        self.size = 0
+
+    def add(self, state, action, reward, next_state, terminated):
+
+        self.states[self.position] = state
+        self.actions[self.position] = action
+        self.rewards[self.position] = reward
+        self.next_states[self.position] = next_state
+        self.terminated[self.position] = terminated
+
+        self.position = (self.position + 1) % self.capacity  # Advance position, overwriting the oldest transition when full.
+        self.size = min(self.size + 1, self.capacity)
+
+    def sample_uniform(self, batch_size: int):
+        """Uniformly sample a random minibatch."""
+
+        if self.size < batch_size:
+            raise ValueError("Not enough transitions to sample.")
+
+        indices = np.random.choice(self.size, size=batch_size, replace=False)
+
+        return (
+            self.states[indices],
+            self.actions[indices],
+            self.rewards[indices],
+            self.next_states[indices],
+            self.terminated[indices],
+        )        
+
+    def __len__(self):
+        return self.size
 
