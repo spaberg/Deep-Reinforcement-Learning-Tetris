@@ -10,19 +10,21 @@ class TetrisNet(nn.Module):
 
         self.features = nn.Sequential(
             # Input: (B, 1, 20, 10)
-            nn.Conv2d(in_channels, 32, kernel_size=3, padding=1),
+            nn.Conv2d(in_channels, 8, kernel_size=3, stride=2, padding=1),
             nn.ReLU(),
-            nn.Conv2d(32, 64, kernel_size=3, padding=1),
+            # Output: (B, 8, 10, 5)
+            nn.Conv2d(8, 16, kernel_size=3, stride=2, padding=1),
             nn.ReLU(),
-            nn.Conv2d(64, 64, kernel_size=3, padding=1),
-            nn.ReLU(),
+            # Output: (B, 16, 5, 3)
+            nn.AdaptiveAvgPool2d((2, 1)),
+            # Output: (B, 16, 2, 1)
         )
 
         self.head = nn.Sequential(
             nn.Flatten(),
-            nn.Linear(64 * 20 * 10, 512),
+            nn.Linear(16 * 2 * 1, 32),
             nn.ReLU(),
-            nn.Linear(512, n_actions),
+            nn.Linear(32, n_actions),
         )
 
     def forward(self, x):
@@ -59,6 +61,9 @@ class TetrisAI:
         )
         self.loss_fn = nn.SmoothL1Loss()
         self.steps = 0
+
+    def parameter_count(self) -> int:
+        return sum(parameter.numel() for parameter in self.model.parameters())
 
     def predict(self, obs: Observation, target: bool = False):
         network = self.target_model if target else self.model

@@ -2,6 +2,7 @@ import numpy as np
 import gymnasium as gym
 from gymnasium.wrappers import AtariPreprocessing
 import torch
+import time
 from collections import defaultdict
 from tqdm import tqdm
 from model import TetrisAI, ReplayBuffer
@@ -16,6 +17,8 @@ class BoardObservation(gym.ObservationWrapper):
 
     def __init__(self, env: gym.Env):
         super().__init__(env)
+        self.preprocessing_seconds = 0.0
+        self.preprocessing_calls = 0
         self.observation_space = gym.spaces.Box(
             low=0,
             high=1,
@@ -24,7 +27,10 @@ class BoardObservation(gym.ObservationWrapper):
         )
 
     def observation(self, observation: np.ndarray) -> np.ndarray:
+        start = time.perf_counter()
         board = extract_board(observation)
+        self.preprocessing_seconds += time.perf_counter() - start
+        self.preprocessing_calls += 1
         if board.shape != (BOARD_ROWS, BOARD_COLUMNS):
             raise ValueError(f"Expected board shape {(BOARD_ROWS, BOARD_COLUMNS)}, got {board.shape}")
         if board.dtype != np.bool_ or not np.all(np.isin(board, (False, True))):
@@ -48,16 +54,24 @@ class TetrisAgent:
         self.epsilon_decay = epsilon_decay
         self.final_epsilon = final_epsilon
         self.model = model
+        self.inference_seconds = 0.0
+        self.inference_calls = 0
+        self.update_seconds = 0.0
+        self.update_calls = 0
 
     def get_action(self, obs: np.ndarray) -> int:  # epsilon greedy policy
         if np.random.random() < self.epsilon:
             return self.env.action_space.sample()
 
+        start = time.perf_counter()
         q_values = self.model.predict(obs)
+        self.inference_seconds += time.perf_counter() - start
+        self.inference_calls += 1
         action = q_values.argmax(dim=1).item()
         return action
     
     def update(self, batch):
+        start = time.perf_counter()
         observations, actions, rewards, next_observations, terminated = batch
         device = self.model.device
 
@@ -95,6 +109,8 @@ class TetrisAgent:
             )
 
         loss = self.model.train(q_values, targets)
+        self.update_seconds += time.perf_counter() - start
+        self.update_calls += 1
 
         """print(
             f"loss={loss:.12e} | "
@@ -115,16 +131,20 @@ gym.register_envs(ale_py)
 
 # Create environment and agent
 env = gym.make("ALE/Tetris-v5")
-env = BoardObservation(env)
+board_env = BoardObservation(env)
 
 n_episodes = 1000
-env = gym.wrappers.RecordEpisodeStatistics(env, buffer_length=n_episodes)
+env = gym.wrappers.RecordEpisodeStatistics(board_env, buffer_length=n_episodes)
 
 model = TetrisAI(
     batch_size=32,
     target_update_frequency=1000,
     learning_rate=1e-4,
     n_actions=env.action_space.n,
+)
+print(
+    f"device={model.device} parameters={model.parameter_count()} "
+    f"loss={model.loss_fn.__class__.__name__}"
 )
 
 agent = TetrisAgent(
@@ -142,12 +162,19 @@ replay_buffer = ReplayBuffer(
 )
 
 for episode in tqdm(range(n_episodes)):
+    episode_start = time.perf_counter()
+    preprocessing_start = board_env.preprocessing_seconds
+    inference_start = agent.inference_seconds
+    update_start = agent.update_seconds
+    update_calls_start = agent.update_calls
+    step_count = 0
     obs, info = env.reset()
     done = False
     episode_losses = []
     cumulative_episode_reward = 0.0
 
     while not done:
+        step_count += 1
         action = agent.get_action(obs)
         next_obs, reward, terminated, truncated, info = env.step(action)
         cumulative_episode_reward += reward
@@ -183,3 +210,16 @@ for episode in tqdm(range(n_episodes)):
     #print(f"episode reward={cumulative_episode_reward}")
 
     agent.decay_epsilon()
+
+    elapsed = time.perf_counter() - episode_start
+    episode_update_calls = agent.update_calls - update_calls_start
+    tqdm.write(
+        f"episode={episode} steps={step_count} updates={episode_update_calls} "
+        f"time={elapsed:.2f}s ({elapsed / step_count:.4f}s/step) "
+        f"env_step={elapsed - (agent.inference_seconds - inference_start) - (agent.update_seconds - update_start):.2f}s "
+        f"preprocess={board_env.preprocessing_seconds - preprocessing_start:.2f}s "
+        f"inference={agent.inference_seconds - inference_start:.2f}s "
+        f"updates={agent.update_seconds - update_start:.2f}s "
+        f"loss={np.mean(episode_losses) if episode_losses else float('nan'):.4f} "
+        f"epsilon={agent.epsilon:.3f}"
+    )
