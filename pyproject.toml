@@ -13,12 +13,20 @@ dependencies = [
     "matplotlib>=3.11.2",
     "numpy>=2.5.4",
     "opencv-python>=5.0.0.93",
-    "torch>=2.14.1",
+    "torch>=2.9.1",
     "tqdm>=4.70.1",
 ]
 
 [project.scripts]
 ssy340-deep-reinforcement-learning-project = "ssy340_deep_reinforcement_learning_project:main"
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu128" }
+
+[[tool.uv.index]]
+name = "pytorch-cu128"
+url = "https://download.pytorch.org/whl/cu128"
+explicit = true
 
 [build-system]
 requires = ["uv_build>=0.13.1,<0.14.0"]
