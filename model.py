@@ -9,23 +9,18 @@ class TetrisNet(nn.Module):
         super().__init__()
 
         self.features = nn.Sequential(
-            # Input: (B, 1, 84, 84)
-            nn.Conv2d(in_channels, 32, kernel_size=8, stride=4),
+            # Input: (B, 1, 20, 10)
+            nn.Conv2d(in_channels, 32, kernel_size=3, padding=1),
             nn.ReLU(),
-            # Output: (B, 32, 20, 20)
-
-            nn.Conv2d(32, 64, kernel_size=4, stride=2),
+            nn.Conv2d(32, 64, kernel_size=3, padding=1),
             nn.ReLU(),
-            # Output: (B, 64, 9, 9)
-
-            nn.Conv2d(64, 64, kernel_size=3, stride=1),
+            nn.Conv2d(64, 64, kernel_size=3, padding=1),
             nn.ReLU(),
-            # Output: (B, 64, 7, 7)
         )
 
         self.head = nn.Sequential(
             nn.Flatten(),
-            nn.Linear(64 * 7 * 7, 512),
+            nn.Linear(64 * 20 * 10, 512),
             nn.ReLU(),
             nn.Linear(512, n_actions),
         )
@@ -56,9 +51,9 @@ class TetrisAI:
 
     def predict(self, obs: Observation) -> list[float]:  
         """
-        obs: (R, G, B)
+        obs: (20, 10) boolean board
         """
-        x = torch.from_numpy(obs).unsqueeze(0).unsqueeze(0) # convert to torch tensor and add channel and batch dimensions
+        x = torch.from_numpy(obs.astype(np.float32)).unsqueeze(0).unsqueeze(0)
         with torch.no_grad():
             prediction = self.model(x)
         return prediction
@@ -84,11 +79,11 @@ class TetrisAI:
 
 
 class ReplayBuffer:
-    def __init__(self, capacity: int, obs_shape=(84, 84)):
+    def __init__(self, capacity: int, obs_shape=(20, 10)):
         self.capacity = capacity
 
-        self.observations = np.zeros((capacity, *obs_shape), dtype=np.uint8)
-        self.next_observations = np.zeros((capacity, *obs_shape), dtype=np.uint8)
+        self.observations = np.zeros((capacity, *obs_shape), dtype=np.bool_)
+        self.next_observations = np.zeros((capacity, *obs_shape), dtype=np.bool_)
         self.actions = np.zeros(capacity, dtype=np.uint8)
         self.rewards = np.zeros(capacity, dtype=np.float32)
         self.terminated = np.zeros(capacity, dtype=np.bool_)
@@ -125,4 +120,3 @@ class ReplayBuffer:
 
     def __len__(self):
         return self.size
-

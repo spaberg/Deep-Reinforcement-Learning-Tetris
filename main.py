@@ -1,6 +1,5 @@
 import numpy as np
 import gymnasium as gym
-from gymnasium.wrappers import AtariPreprocessing
 from collections import defaultdict
 from tqdm import tqdm
 from matplotlib import pyplot as plt
@@ -8,6 +7,28 @@ from model import TetrisAI, ReplayBuffer
 import ale_py
 from types_ import Observation
 import torch.nn as nn
+from preprocessing import BOARD_COLUMNS, BOARD_ROWS, extract_board
+
+
+class BoardObservation(gym.ObservationWrapper):
+    """Expose the extracted boolean board instead of the raw Atari frame."""
+
+    def __init__(self, env: gym.Env):
+        super().__init__(env)
+        self.observation_space = gym.spaces.Box(
+            low=0,
+            high=1,
+            shape=(BOARD_ROWS, BOARD_COLUMNS),
+            dtype=np.bool_,
+        )
+
+    def observation(self, observation: np.ndarray) -> np.ndarray:
+        board = extract_board(observation)
+        if board.shape != (BOARD_ROWS, BOARD_COLUMNS):
+            raise ValueError(f"Expected board shape {(BOARD_ROWS, BOARD_COLUMNS)}, got {board.shape}")
+        if board.dtype != np.bool_ or not np.all(np.isin(board, (False, True))):
+            raise ValueError("Extracted board must contain only boolean values")
+        return board
 
 
 class TetrisAgent:
@@ -65,14 +86,7 @@ gym.register_envs(ale_py)
 
 # Create environment and agent
 env = gym.make("ALE/Tetris-v5")
-env = AtariPreprocessing(
-    env,
-    screen_size=84,
-    grayscale_obs=True,
-    grayscale_newaxis=False,
-    frame_skip=1,
-    scale_obs=True, # normalizes pixel values to [0,1] (divide by 255)
-)
+env = BoardObservation(env)
 
 n_episodes = 1000
 env = gym.wrappers.RecordEpisodeStatistics(env, buffer_length=n_episodes)
@@ -93,7 +107,7 @@ agent = TetrisAgent(
 
 replay_buffer = ReplayBuffer(
     capacity=10000,
-    obs_shape=(84, 84),
+    obs_shape=(BOARD_ROWS, BOARD_COLUMNS),
 )
 
 for episode in tqdm(range(n_episodes)):

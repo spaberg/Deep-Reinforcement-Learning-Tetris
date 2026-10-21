@@ -3,36 +3,21 @@ import gymnasium as gym
 import numpy as np
 import pygame
 from pathlib import Path
+from preprocessing import (
+    BOARD_BOTTOM,
+    BOARD_COLUMNS,
+    BOARD_LEFT,
+    BOARD_ROWS,
+    BOARD_TOP,
+    CELL_HEIGHT,
+    CELL_WIDTH,
+    extract_board,
+)
 
-
-BOARD_TOP = 43
-BOARD_BOTTOM = 203
-BOARD_LEFT = 24
-BOARD_RIGHT = 64
-BOARD_ROWS = 20
-BOARD_COLUMNS = 10
-CELL_HEIGHT = 8
-CELL_WIDTH = 4
 RAW_DISPLAY_SIZE = (480, 630)
 DEBUG_DATA_DIR = Path("debug_data")
 RAW_CAPTURE_PATH = DEBUG_DATA_DIR / "tetris_raw.png"
 BOARD_CAPTURE_PATH = DEBUG_DATA_DIR / "tetris_board.png"
-
-
-# Preprocessing only: convert the raw frame into the 20x10 board observation.
-def extract_board(raw_frame: np.ndarray) -> np.ndarray:
-    """Classify each Atari playfield cell as empty or occupied."""
-    board = np.zeros((BOARD_ROWS, BOARD_COLUMNS), dtype=np.uint8)
-
-    for row in range(BOARD_ROWS):
-        for column in range(BOARD_COLUMNS):
-            cell = raw_frame[
-                BOARD_TOP + row * CELL_HEIGHT : BOARD_TOP + (row + 1) * CELL_HEIGHT,
-                BOARD_LEFT + column * CELL_WIDTH : BOARD_LEFT + (column + 1) * CELL_WIDTH,
-            ]
-            center = cell[2:-2, 1:-1]
-            board[row, column] = np.any(np.max(center, axis=2) > 140)
-    return board
 
 
 # Visual debugging only: display the unprocessed Atari frame in Pygame.
