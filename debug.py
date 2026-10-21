@@ -5,12 +5,9 @@ import pygame
 from pathlib import Path
 from preprocessing import (
     BOARD_BOTTOM,
-    BOARD_COLUMNS,
     BOARD_LEFT,
-    BOARD_ROWS,
+    BOARD_RIGHT,
     BOARD_TOP,
-    CELL_HEIGHT,
-    CELL_WIDTH,
     extract_board,
 )
 
@@ -18,6 +15,12 @@ RAW_DISPLAY_SIZE = (480, 630)
 DEBUG_DATA_DIR = Path("debug_data")
 RAW_CAPTURE_PATH = DEBUG_DATA_DIR / "tetris_raw.png"
 BOARD_CAPTURE_PATH = DEBUG_DATA_DIR / "tetris_board.png"
+
+
+def require_frame(frame: object) -> np.ndarray:
+    if not isinstance(frame, np.ndarray):
+        raise RuntimeError("The environment did not return an RGB frame.")
+    return frame
 
 
 # Visual debugging only: display the unprocessed Atari frame in Pygame.
@@ -64,7 +67,7 @@ def main() -> None:
     clock = pygame.time.Clock()
 
     env.reset(seed=42)
-    raw_frame = env.render()
+    raw_frame = require_frame(env.render())
     running = True
     paused = False
     try:
@@ -90,7 +93,7 @@ def main() -> None:
                 if terminated or truncated:
                     env.reset()
 
-                raw_frame = env.render()
+                raw_frame = require_frame(env.render())
                 print_board(extract_board(raw_frame))
 
             window.fill((255, 255, 255))

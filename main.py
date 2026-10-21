@@ -1,14 +1,10 @@
 import numpy as np
 import gymnasium as gym
-from gymnasium.wrappers import AtariPreprocessing
 import torch
 import time
-from collections import defaultdict
 from tqdm import tqdm
 from model import TetrisAI, ReplayBuffer
 import ale_py
-from types_ import Observation
-import torch.nn as nn
 from preprocessing import BOARD_COLUMNS, BOARD_ROWS, extract_board
 
 
@@ -19,11 +15,8 @@ class BoardObservation(gym.ObservationWrapper):
         super().__init__(env)
         self.preprocessing_seconds = 0.0
         self.preprocessing_calls = 0
-        self.observation_space = gym.spaces.Box(
-            low=0,
-            high=1,
-            shape=(BOARD_ROWS, BOARD_COLUMNS),
-            dtype=np.bool_,
+        self.observation_space = gym.spaces.MultiBinary(
+            n=(BOARD_ROWS, BOARD_COLUMNS),
         )
 
     def observation(self, observation: np.ndarray) -> np.ndarray:
@@ -136,6 +129,9 @@ board_env = BoardObservation(env)
 n_episodes = 1000
 env = gym.wrappers.RecordEpisodeStatistics(board_env, buffer_length=n_episodes)
 
+if not isinstance(env.action_space, gym.spaces.Discrete):
+    raise TypeError("Tetris requires a discrete action space.")
+
 model = TetrisAI(
     batch_size=32,
     target_update_frequency=1000,
@@ -177,7 +173,7 @@ for episode in tqdm(range(n_episodes)):
         step_count += 1
         action = agent.get_action(obs)
         next_obs, reward, terminated, truncated, info = env.step(action)
-        cumulative_episode_reward += reward
+        cumulative_episode_reward += float(reward)
 
         replay_buffer.add(
             observation=obs,
