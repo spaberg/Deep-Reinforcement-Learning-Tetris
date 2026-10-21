@@ -1,14 +1,10 @@
 import numpy as np
 import gymnasium as gym
 from gymnasium.wrappers import AtariPreprocessing
-from collections import defaultdict
+import torch
 from tqdm import tqdm
-from matplotlib import pyplot as plt
 from model import TetrisAI, ReplayBuffer
 import ale_py
-from types_ import Observation
-import torch.nn as nn
-
 
 class TetrisAgent:
     def __init__(
@@ -31,34 +27,52 @@ class TetrisAgent:
         if np.random.random() < self.epsilon:
             return self.env.action_space.sample()
 
-        self.model.model.eval()
         q_values = self.model.predict(obs)
         action = q_values.argmax(dim=1).item()
-        self.model.model.train()
         return action
-
+    
     def update(self, batch):
-        """
-        Perform one DQN gradient update.
-
-        batch = (states, actions, rewards, next_states, terminated)
-        Each item contains a minibatch sampled from replay memory.
-        """
         observations, actions, rewards, next_observations, terminated = batch
-        q_values = self.model.predict(observations).gather(1, actions.unsqueeze(1)).squeeze(1)
+        device = self.model.device
 
-        next_q_values = self.target_model.predict(next_observations).max(dim=1).values
+        observations = torch.as_tensor(
+            observations, dtype=torch.float32, device=device
+        ).unsqueeze(1)
 
-        targets = rewards + self.discount_factor * (1.0 - terminated) * next_q_values
-        loss = self.model.train(q_values, targets)
-        return loss
+        actions = torch.as_tensor(
+            actions, dtype=torch.long, device=device
+        )
+        rewards = torch.as_tensor(
+            rewards, dtype=torch.float32, device=device
+        )
+        next_observations = torch.as_tensor(
+            next_observations, dtype=torch.float32, device=device
+        ).unsqueeze(1)
+        terminated = torch.as_tensor(
+            terminated, dtype=torch.float32, device=device
+        )
+
+        q_values = self.model.model(observations).gather(
+            1, actions.unsqueeze(1)
+        ).squeeze(1)
+
+        with torch.no_grad():
+            next_q_values = self.model.target_model(
+                next_observations
+            ).max(dim=1).values
+
+            targets = (
+                rewards
+                + self.discount_factor
+                * (1.0 - terminated)
+                * next_q_values
+            )
+
+        return self.model.train(q_values, targets)
+
 
     def decay_epsilon(self):
-        """Reduce exploration rate after each episode."""
-        self.epsilon = max(
-            self.final_epsilon,
-            self.epsilon - self.epsilon_decay,
-        )
+        self.epsilon = max(self.final_epsilon, self.epsilon - self.epsilon_decay)
 
 
 gym.register_envs(ale_py)
@@ -80,8 +94,10 @@ env = gym.wrappers.RecordEpisodeStatistics(env, buffer_length=n_episodes)
 model = TetrisAI(
     batch_size=32,
     target_update_frequency=1000,
-    learning_rate=0.01
+    learning_rate=1e-4,
+    n_actions=env.action_space.n,
 )
+
 agent = TetrisAgent(
     env=env,
     initial_epsilon=1.0,
@@ -99,74 +115,38 @@ replay_buffer = ReplayBuffer(
 for episode in tqdm(range(n_episodes)):
     obs, info = env.reset()
     done = False
+    episode_losses = []
 
     while not done:
         action = agent.get_action(obs)
         next_obs, reward, terminated, truncated, info = env.step(action)
 
         replay_buffer.add(
-            state=obs,
+            observation=obs,
             action=action,
             reward=reward,
-            next_state=next_obs,
+            next_observation=next_obs,
             terminated=terminated,
         )
 
         if len(replay_buffer) >= model.batch_size:
             batch = replay_buffer.sample_uniform(model.batch_size)
-            loss = agent.update(obs, action, reward, terminated, next_obs)
-            if model.step % 1000 == 0:
-                print(f"Step: {model.step}, Loss: {loss:.4f}")
+            loss = agent.update(batch)
+            episode_losses.append(loss)
+            if model.steps % 1000 == 0:
+                print(f"Step: {model.steps}, Loss: {loss:.4f}")
 
         done = terminated or truncated
         obs = next_obs
+    
+    episode_return = info.get("episode", {}).get("r")
+    episode_length = info.get("episode", {}).get("l")
+
+    print(
+        f"Episode {episode + 1}: "
+        f"return={episode_return}, "
+        f"length={episode_length}, "
+        f"epsilon={agent.epsilon:.3f}"
+    )
 
     agent.decay_epsilon()
-
-def get_moving_avgs(arr, window, convolution_mode):
-    """Compute moving average to smooth noisy data."""
-    return np.convolve(
-        np.array(arr).flatten(),
-        np.ones(window),
-        mode=convolution_mode
-    ) / window
-"""
-# Smooth over a 500-episode window
-rolling_length = 500
-fig, axs = plt.subplots(ncols=3, figsize=(12, 5))
-
-# Episode rewards (win/loss performance)
-axs[0].set_title("Episode rewards")
-reward_moving_average = get_moving_avgs(
-    env.return_queue,
-    rolling_length,
-    "valid"
-)
-axs[0].plot(range(len(reward_moving_average)), reward_moving_average)
-axs[0].set_ylabel("Average Reward")
-axs[0].set_xlabel("Episode")
-
-# Episode lengths (how many actions per hand)
-axs[1].set_title("Episode lengths")
-length_moving_average = get_moving_avgs(
-    env.length_queue,
-    rolling_length,
-    "valid"
-)
-axs[1].plot(range(len(length_moving_average)), length_moving_average)
-axs[1].set_ylabel("Average Episode Length")
-axs[1].set_xlabel("Episode")
-
-# Training error (how much we're still learning)
-axs[2].set_title("Training Error")
-training_error_moving_average = get_moving_avgs(
-    agent.training_error,
-    rolling_length,
-    "same"
-)
-axs[2].plot(range(len(training_error_moving_average)), training_error_moving_average)
-axs[2].set_ylabel("Temporal Difference Error")
-axs[2].set_xlabel("Step")
-
-plt.tight_layout()
-plt.show()"""
