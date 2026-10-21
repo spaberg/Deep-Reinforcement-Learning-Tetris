@@ -2,6 +2,7 @@ import numpy as np
 import gymnasium as gym
 import torch
 import time
+from pathlib import Path
 from tqdm import tqdm
 from model import TetrisAI, ReplayBuffer
 import ale_py
@@ -157,6 +158,14 @@ replay_buffer = ReplayBuffer(
     obs_shape=(BOARD_ROWS, BOARD_COLUMNS),
 )
 
+# Collect and save training results for later plotting and evaluation.
+output_dir = Path("artifacts")
+output_dir.mkdir(exist_ok=True)
+episode_rewards = []
+episode_lengths = []
+episode_losses_history = []
+
+# Main DQN training loop: collect transitions and update the network.
 for episode in tqdm(range(n_episodes)):
     episode_start = time.perf_counter()
     preprocessing_start = board_env.preprocessing_seconds
@@ -202,6 +211,11 @@ for episode in tqdm(range(n_episodes)):
     
     episode_return = info.get("episode", {}).get("r")
     episode_length = info.get("episode", {}).get("l")
+    episode_rewards.append(cumulative_episode_reward)
+    episode_lengths.append(step_count)
+    episode_losses_history.append(
+        np.mean(episode_losses) if episode_losses else np.nan
+    )
 
     #print(f"episode reward={cumulative_episode_reward}")
 
@@ -219,3 +233,45 @@ for episode in tqdm(range(n_episodes)):
         f"loss={np.mean(episode_losses) if episode_losses else float('nan'):.4f} "
         f"epsilon={agent.epsilon:.3f}"
     )
+
+# After training: save the model, persist episode results, and print a summary.
+checkpoint_path = output_dir / "tetris_dqn.pt"
+torch.save(
+    {
+        "model_state_dict": model.model.state_dict(),
+        "target_model_state_dict": model.target_model.state_dict(),
+        "optimizer_state_dict": model.optimizer.state_dict(),
+        "steps": model.steps,
+        "epsilon": agent.epsilon,
+        "episode": n_episodes,
+        "config": {
+            "batch_size": model.batch_size,
+            "target_update_frequency": model.target_update_frequency,
+            "learning_rate": model.optimizer.param_groups[0]["lr"],
+            "discount_factor": agent.discount_factor,
+            "n_actions": env.action_space.n,
+        },
+    },
+    checkpoint_path,
+)
+
+results_path = output_dir / "training_results.npz"
+np.savez(
+    results_path,
+    episode_rewards=np.asarray(episode_rewards, dtype=np.float32),
+    episode_lengths=np.asarray(episode_lengths, dtype=np.int32),
+    episode_losses=np.asarray(episode_losses_history, dtype=np.float32),
+)
+
+summary_window = min(100, len(episode_rewards))
+recent_rewards = np.asarray(episode_rewards[-summary_window:])
+print(
+    f"\nTraining complete: episodes={n_episodes} updates={model.steps} "
+    f"mean_reward={np.mean(episode_rewards):.2f} "
+    f"mean_reward_last_{summary_window}={np.mean(recent_rewards):.2f} "
+    f"best_reward={np.max(episode_rewards):.2f}"
+)
+print(f"Saved model checkpoint to {checkpoint_path}")
+print(f"Saved episode results to {results_path}")
+
+env.close()
