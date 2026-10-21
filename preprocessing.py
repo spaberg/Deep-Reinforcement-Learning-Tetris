@@ -13,15 +13,16 @@ CELL_WIDTH = 4
 
 def extract_board(raw_frame: np.ndarray) -> np.ndarray:
     """Convert an RGB Atari frame into a boolean 20x10 board."""
-    board = np.zeros((BOARD_ROWS, BOARD_COLUMNS), dtype=np.bool_)
-
-    for row in range(BOARD_ROWS):
-        for column in range(BOARD_COLUMNS):
-            cell = raw_frame[
-                BOARD_TOP + row * CELL_HEIGHT : BOARD_TOP + (row + 1) * CELL_HEIGHT,
-                BOARD_LEFT + column * CELL_WIDTH : BOARD_LEFT + (column + 1) * CELL_WIDTH,
-            ]
-            center = cell[2:-2, 1:-1]
-            board[row, column] = bool(np.any(np.max(center, axis=2) > 140))
-
-    return board
+    board_area = raw_frame[
+        BOARD_TOP:BOARD_BOTTOM,
+        BOARD_LEFT:BOARD_RIGHT,
+    ]
+    cells = board_area.reshape(
+        BOARD_ROWS,
+        CELL_HEIGHT,
+        BOARD_COLUMNS,
+        CELL_WIDTH,
+        raw_frame.shape[2],
+    )
+    centers = cells[:, 2:-2, :, 1:-1, :]
+    return np.any(np.max(centers, axis=-1) > 140, axis=(1, 3))
