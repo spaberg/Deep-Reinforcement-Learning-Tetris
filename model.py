@@ -4,48 +4,36 @@ import torch.optim as optim
 import numpy as np
 from types_ import Observation
 
-class Experience:
-    def __init__(self):
-        self.state: list[int] = None
-        self.action: int = None
-        self.reward: float = None
-        self.next_state: list[int] = None
-        self.done: bool = False
-
-def pre_process(obs: Observation) -> torch.Tensor:
-        return (
-        torch.from_numpy(obs)
-        .permute(2, 0, 1)
-        .unsqueeze(0)
-        )
-
 class TetrisNet(nn.Module):
-    def init(self, n_actions):
-        super().init()
+    def __init__(self, in_channels=1, n_actions=5):
+        super().__init__()
 
         self.features = nn.Sequential(
-            nn.Conv2d(3, 32, kernel_size=5, stride=2),
+            # Input: (B, 1, 84, 84)
+            nn.Conv2d(in_channels, 32, kernel_size=8, stride=4),
             nn.ReLU(),
+            # Output: (B, 32, 20, 20)
 
-            nn.Conv2d(32, 64, kernel_size=3, stride=2),
+            nn.Conv2d(32, 64, kernel_size=4, stride=2),
             nn.ReLU(),
+            # Output: (B, 64, 9, 9)
 
             nn.Conv2d(64, 64, kernel_size=3, stride=1),
             nn.ReLU(),
-
-            nn.AdaptiveAvgPool2d((4, 4)),
-            nn.Flatten(),
+            # Output: (B, 64, 7, 7)
         )
+
         self.head = nn.Sequential(
-            nn.Linear(64 * 4 * 4, 256),
+            nn.Flatten(),
+            nn.Linear(64 * 7 * 7, 512),
             nn.ReLU(),
-            nn.Linear(256, n_actions),
+            nn.Linear(512, n_actions),
         )
 
     def forward(self, x):
-        x = x.float() / 255.0 # RGB values from 0–255 become floats from 0–1
-        x = self.features(x) # Input expected as (batch, channels, height, width)
+        x = self.features(x)
         return self.head(x)
+
 
 class TetrisAI:
     """
@@ -67,21 +55,15 @@ class TetrisAI:
         """
         obs: (R, G, B)
         """
-        # Convert board to a float tensor with shape [1, 16]
-        x = torch.as_tensor(obs)
-        x = x.permute(2, 0, 1).unsqueeze(0)
-        # Put model in evaluation mode and disable gradient tracking
+        x = torch.from_numpy(obs).unsqueeze(0).unsqueeze(0) # convert to torch tensor and add channel and batch dimensions
         with torch.no_grad():
             prediction = self.model(x)
-
         return prediction
 
     def train(self, board: list[int], qvalues: list[float]) -> None:
         """
         Trains the model on one step using the given board as input and qvalues as the desired output.
         """
-        # Put model in training mode
-        self.model.train()
 
         # Convert data to tensors
         x = torch.tensor([board], dtype=torch.float32)

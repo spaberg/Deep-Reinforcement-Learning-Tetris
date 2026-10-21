@@ -55,37 +55,6 @@ class TetrisAgent:
             return int(np.argmax(self.q_values[obs.tobytes()]))
 
     def update(
-        self,
-        obs: Observation,
-        action: int,
-        reward,
-        terminated: bool,
-        next_obs,
-    ):
-        """Update Q-value based on experience.
-
-        This is the heart of Q-learning: learn from (state, action, reward, next_state)
-        """
-        # What's the best we could do from the next state?
-        # (Zero if episode terminated - no future rewards possible)
-        future_q_value = (not terminated) * np.max(self.q_values[next_obs.tobytes()])
-
-        # What should the Q-value be? (Bellman equation)
-        target = reward + self.discount_factor * future_q_value
-
-        # How wrong was our current estimate?
-        temporal_difference = target - self.q_values[obs.tobytes()][action]
-
-        # Update our estimate in the direction of the error
-        # Learning rate controls how big steps we take
-        self.q_values[obs.tobytes()][action] = (
-            self.q_values[obs.tobytes()][action] + self.lr * temporal_difference
-        )
-
-        # Track learning progress (useful for debugging)
-        self.training_error.append(temporal_difference)
-
-    def update_model(
             self,
             obs: Observation,
             action: int,
@@ -99,7 +68,7 @@ class TetrisAgent:
         """Reduce exploration rate after each episode."""
         self.epsilon = max(self.final_epsilon, self.epsilon - self.epsilon_decay)
 
-learning_rate = 0.01        # How fast to learn (higher = faster but less stable)
+learning_rate = 0.001        # How fast to learn (higher = faster but less stable)
 n_episodes = 1000        # Number of games to practice
 start_epsilon = 1.0         # Start with 100% random actions
 epsilon_decay = start_epsilon / (n_episodes / 2)  # Reduce exploration over time
@@ -115,7 +84,7 @@ env = AtariPreprocessing(
     grayscale_obs=True,
     grayscale_newaxis=False,
     frame_skip=1,
-    scale_obs=False,
+    scale_obs=True, # normalizes pixel values to [0,1] (divide by 255)
 )
 env = gym.wrappers.RecordEpisodeStatistics(env, buffer_length=n_episodes)
 
