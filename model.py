@@ -60,8 +60,7 @@ class TetrisAI:
         self.loss_fn = nn.SmoothL1Loss()
         self.steps = 0
 
-<<<<<<< HEAD
-    def predict(self, obs, target=False):
+    def predict(self, obs: Observation, target: bool = False):
         network = self.target_model if target else self.model
         x = torch.as_tensor(
             obs, dtype=torch.float32, device=self.device
@@ -74,13 +73,6 @@ class TetrisAI:
         else:
             raise ValueError(f"Unexpected observation shape: {x.shape}")
 
-=======
-    def predict(self, obs: Observation) -> list[float]:  
-        """
-        obs: (20, 10) boolean board
-        """
-        x = torch.from_numpy(obs.astype(np.float32)).unsqueeze(0).unsqueeze(0)
->>>>>>> e82934e125388f8fcee28eec37b5a2f6e26e6eba
         with torch.no_grad():
             return network(x)
 
@@ -109,13 +101,8 @@ class ReplayBuffer:
     def __init__(self, capacity: int, obs_shape=(20, 10)):
         self.capacity = capacity
 
-<<<<<<< HEAD
-        self.observations = np.zeros((capacity, *obs_shape), dtype=np.float32)  # Use np.float32 instead of np.uint8 as long as we have scale_obs=True in AtariPreprocessing
-        self.next_observations = np.zeros((capacity, *obs_shape), dtype=np.float32)
-=======
         self.observations = np.zeros((capacity, *obs_shape), dtype=np.bool_)
         self.next_observations = np.zeros((capacity, *obs_shape), dtype=np.bool_)
->>>>>>> e82934e125388f8fcee28eec37b5a2f6e26e6eba
         self.actions = np.zeros(capacity, dtype=np.uint8)
         self.rewards = np.zeros(capacity, dtype=np.float32)
         self.terminated = np.zeros(capacity, dtype=np.bool_)

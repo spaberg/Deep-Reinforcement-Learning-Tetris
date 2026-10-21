@@ -1,16 +1,11 @@
 import numpy as np
 import gymnasium as gym
-<<<<<<< HEAD
 from gymnasium.wrappers import AtariPreprocessing
 import torch
-=======
 from collections import defaultdict
->>>>>>> e82934e125388f8fcee28eec37b5a2f6e26e6eba
 from tqdm import tqdm
 from model import TetrisAI, ReplayBuffer
 import ale_py
-<<<<<<< HEAD
-=======
 from types_ import Observation
 import torch.nn as nn
 from preprocessing import BOARD_COLUMNS, BOARD_ROWS, extract_board
@@ -36,7 +31,6 @@ class BoardObservation(gym.ObservationWrapper):
             raise ValueError("Extracted board must contain only boolean values")
         return board
 
->>>>>>> e82934e125388f8fcee28eec37b5a2f6e26e6eba
 
 class TetrisAgent:
     def __init__(
