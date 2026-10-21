@@ -2,6 +2,7 @@ import torch
 import torch.nn as nn
 import torch.optim as optim
 import numpy as np
+from types_ import Observation
 
 class Experience:
     def __init__(self):
@@ -10,6 +11,13 @@ class Experience:
         self.reward: float = None
         self.next_state: list[int] = None
         self.done: bool = False
+
+def pre_process(obs: Observation) -> torch.Tensor:
+        return (
+        torch.from_numpy(obs)
+        .permute(2, 0, 1)
+        .unsqueeze(0)
+        )
 
 class TetrisNet(nn.Module):
     def init(self, n_actions):
@@ -55,7 +63,7 @@ class TetrisAI:
         self.optimizer = optim.Adam(self.model.parameters(), lr=0.003)
         self.criterion = nn.MSELoss()
 
-    def predict(self, obs: tuple[int, int, int]) -> list[float]:  
+    def predict(self, obs: Observation) -> list[float]:  
         """
         obs: (R, G, B)
         """
@@ -87,3 +95,4 @@ class TetrisAI:
         loss = self.criterion(predictions, y)
         loss.backward()
         self.optimizer.step()
+

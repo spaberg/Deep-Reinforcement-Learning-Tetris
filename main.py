@@ -1,12 +1,12 @@
 import numpy as np
 import gymnasium as gym
+from gymnasium.wrappers import AtariPreprocessing
 from collections import defaultdict
 from tqdm import tqdm
 from matplotlib import pyplot as plt
-from model import TetrisAI
+from model import TetrisAI, pre_process
 import ale_py
 from types_ import Observation
-
 
 class TetrisAgent:
     def __init__(
@@ -108,24 +108,25 @@ final_epsilon = 0.1         # Always keep some exploration
 gym.register_envs(ale_py)
 
 # Create environment and agent
-env = gym.make("ALE/Breakout-v5")
+env = gym.make("ALE/Tetris-v5")
+env = AtariPreprocessing(
+    env,
+    screen_size=84,
+    grayscale_obs=True,
+    grayscale_newaxis=False,
+    frame_skip=1,
+    scale_obs=False,
+)
 env = gym.wrappers.RecordEpisodeStatistics(env, buffer_length=n_episodes)
 
-agent = TetrisAgent(
-    env=env,
-    learning_rate=learning_rate,
-    initial_epsilon=start_epsilon,
-    epsilon_decay=epsilon_decay,
-    final_epsilon=final_epsilon,
-)
+agent = TetrisAgent(env, learning_rate, start_epsilon, epsilon_decay, final_epsilon)
 
 for episode in tqdm(range(n_episodes)):
     obs, info = env.reset()
+    state = pre_process(obs)
     done = False
 
-    # Play one complete hand
     while not done:
-        # Agent chooses action (initially random, gradually more intelligent)
         action = agent.get_action(obs)
 
         # Take action and observe result
