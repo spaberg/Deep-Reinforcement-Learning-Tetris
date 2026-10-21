@@ -35,7 +35,6 @@ class TetrisNet(nn.Module):
         return self.head(x)
 
 
-
 class TetrisAI:
     def __init__(
         self,

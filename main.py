@@ -68,13 +68,23 @@ class TetrisAgent:
                 * next_q_values
             )
 
-        return self.model.train(q_values, targets)
+        loss = self.model.train(q_values, targets)
+
+        """print(
+            f"loss={loss:.12e} | "
+            f"Q mean={q_values.mean().item():.8f} | "
+            f"target mean={targets.mean().item():.8f} | "
+            f"TD error max={(targets - q_values).abs().max().item():.8e} | "
+            f"reward mean={rewards.mean().item():.4f}"
+        )"""
+
+        return loss
 
 
     def decay_epsilon(self):
         self.epsilon = max(self.final_epsilon, self.epsilon - self.epsilon_decay)
 
-
+print(torch.cuda.is_available())
 gym.register_envs(ale_py)
 
 # Create environment and agent
@@ -116,10 +126,12 @@ for episode in tqdm(range(n_episodes)):
     obs, info = env.reset()
     done = False
     episode_losses = []
+    cumulative_episode_reward = 0.0
 
     while not done:
         action = agent.get_action(obs)
         next_obs, reward, terminated, truncated, info = env.step(action)
+        cumulative_episode_reward += reward
 
         replay_buffer.add(
             observation=obs,
@@ -133,8 +145,15 @@ for episode in tqdm(range(n_episodes)):
             batch = replay_buffer.sample_uniform(model.batch_size)
             loss = agent.update(batch)
             episode_losses.append(loss)
-            if model.steps % 1000 == 0:
-                print(f"Step: {model.steps}, Loss: {loss:.4f}")
+            """if model.steps % 1000 == 0:
+                print(
+                    f"Reward min/max: "
+                    f"{batch[2].min():.4f} / {batch[2].max():.4f}"
+                )
+                print(
+                    f"Nonzero rewards: "
+                    f"{np.count_nonzero(batch[2])}/{len(batch[2])}"
+                )"""
 
         done = terminated or truncated
         obs = next_obs
@@ -142,11 +161,6 @@ for episode in tqdm(range(n_episodes)):
     episode_return = info.get("episode", {}).get("r")
     episode_length = info.get("episode", {}).get("l")
 
-    print(
-        f"Episode {episode + 1}: "
-        f"return={episode_return}, "
-        f"length={episode_length}, "
-        f"epsilon={agent.epsilon:.3f}"
-    )
+    #print(f"episode reward={cumulative_episode_reward}")
 
     agent.decay_epsilon()
