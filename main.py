@@ -3,7 +3,9 @@ import gymnasium as gym
 from collections import defaultdict
 from tqdm import tqdm
 from matplotlib import pyplot as plt
+from model import TetrisAI
 import ale_py
+from types_ import Observation
 
 
 class TetrisAgent:
@@ -14,6 +16,7 @@ class TetrisAgent:
         initial_epsilon: float,
         epsilon_decay: float,
         final_epsilon: float,
+        model,
         discount_factor: float = 0.95,
     ):
         """Initialize a Q-Learning agent.
@@ -25,7 +28,7 @@ class TetrisAgent:
             discount_factor: How much to value future rewards (0-1)
         """
         self.env = env
-
+        self.model = TetrisAI
         # Q-table: maps (state, action) to expected reward
         # defaultdict automatically creates entries with zeros for new states
         self.q_values = defaultdict(lambda: np.zeros(env.action_space.n))
@@ -41,7 +44,7 @@ class TetrisAgent:
         # Track learning progress
         self.training_error = []
 
-    def get_action(self, obs: tuple[int, int, bool]) -> int: # Policy is epsilon-greedy
+    def get_action(self, obs: Observation) -> int: # Policy is epsilon-greedy
         if np.random.random() < self.epsilon:
             return self.env.action_space.sample()
         else:
@@ -49,7 +52,7 @@ class TetrisAgent:
 
     def update(
         self,
-        obs: tuple[int, int, bool],
+        obs: Observation,
         action: int,
         reward: float,
         terminated: bool,
@@ -77,6 +80,16 @@ class TetrisAgent:
 
         # Track learning progress (useful for debugging)
         self.training_error.append(temporal_difference)
+
+    def update_model(
+            self,
+            obs: Observation,
+            action: int,
+            reward: float,
+            terminated: bool,
+            next_obs: Observation,
+    ):
+        q_values = self.model.predict(obs)
 
     def decay_epsilon(self):
         """Reduce exploration rate after each episode."""

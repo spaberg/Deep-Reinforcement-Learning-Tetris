@@ -55,10 +55,9 @@ class TetrisAI:
         self.optimizer = optim.Adam(self.model.parameters(), lr=0.003)
         self.criterion = nn.MSELoss()
 
-    def predict(self, obs) -> list[float]:
+    def predict(self, obs: tuple[int, int, int]) -> list[float]:  
         """
-        Performs a forward pass to predict the Q-values for each possible move.
-        Returns these Q-values as a list of floats.
+        obs: (R, G, B)
         """
         # Convert board to a float tensor with shape [1, 16]
         x = torch.as_tensor(obs)
