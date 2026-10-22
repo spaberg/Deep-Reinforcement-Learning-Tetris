@@ -178,19 +178,18 @@ for episode in tqdm(range(n_episodes)):
     done = False
     episode_losses = []
     cumulative_episode_reward = 0.0
-    previous_features = {"holes": 0, "aggregate_height": 0, "bumpiness": 0}
+    reward_calculator = features.RewardCalculator(obs)
 
     while not done:
         step_count += 1
         action = agent.get_action(obs)
         next_obs, reward, terminated, truncated, info = env.step(action)
-        reward_features_dict = features.reward_features(next_obs)
-        line_cleared = features.line_cleared(obs, next_obs)
-        delta_holes = (reward_features_dict["holes"] - previous_features["holes"])
-        delta_height = (reward_features_dict["aggregate_height"] - previous_features["aggregate_height"])
-        delta_bumpiness = (reward_features_dict["bumpiness"] - previous_features["bumpiness"])
 
-        new_reward = (reward + line_cleared - 0.3 * delta_holes - 0.2 * delta_height - 0.05 * delta_bumpiness)
+        new_reward = reward_calculator.calculate(
+            reward,
+            obs,
+            next_obs,
+        )
         cumulative_episode_reward += float(new_reward)
 
         replay_buffer.add(
@@ -217,7 +216,6 @@ for episode in tqdm(range(n_episodes)):
 
         done = terminated or truncated
         obs = next_obs
-        previous_features = reward_features_dict
     
     episode_return = info.get("episode", {}).get("r")
     episode_length = info.get("episode", {}).get("l")

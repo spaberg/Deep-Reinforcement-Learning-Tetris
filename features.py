@@ -67,3 +67,40 @@ def reward_features(board):
         "aggregate_height": aggregate_height(board),
         "bumpiness": bumpiness(board),
     }
+
+
+class RewardCalculator:
+    """Calculate shaped rewards while caching features between steps."""
+
+    def __init__(self, initial_board: np.ndarray):
+        self.previous_features = reward_features(initial_board)
+
+    def calculate(
+        self,
+        environment_reward,
+        previous_board: np.ndarray,
+        current_board: np.ndarray,
+    ):
+        """Calculate the shaped reward for a board transition."""
+        current_features = reward_features(current_board)
+
+        delta_holes = (
+            current_features["holes"] - self.previous_features["holes"]
+        )
+        delta_height = (
+            current_features["aggregate_height"]
+            - self.previous_features["aggregate_height"]
+        )
+        delta_bumpiness = (
+            current_features["bumpiness"] - self.previous_features["bumpiness"]
+        )
+
+        shaped_reward = (
+            float(environment_reward)
+            + line_cleared(previous_board, current_board)
+            - 0.3 * delta_holes
+            - 0.2 * delta_height
+            - 0.05 * delta_bumpiness
+        )
+        self.previous_features = current_features
+        return shaped_reward

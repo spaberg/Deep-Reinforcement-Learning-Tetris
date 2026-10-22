@@ -1,4 +1,5 @@
 import argparse
+import time
 from pathlib import Path
 
 import ale_py
@@ -6,8 +7,13 @@ import gymnasium as gym
 import numpy as np
 import torch
 
+import features
 from model import TetrisAI
 from preprocessing import BOARD_COLUMNS, BOARD_ROWS, extract_board
+
+
+# Run with --render to visualize evaluation:
+# .\.venv\Scripts\python.exe evaluate.py --episodes 1 --render --render-delay 0.30
 
 
 class BoardObservation(gym.ObservationWrapper):
@@ -43,6 +49,12 @@ def main() -> None:
         help="Open a game window while evaluating.",
     )
     parser.add_argument(
+        "--render-delay",
+        type=float,
+        default=0.05,
+        help="Seconds to wait between rendered actions.",
+    )
+    parser.add_argument(
         "--output",
         type=Path,
         default=Path("artifacts/evaluation_results.npz"),
@@ -51,11 +63,15 @@ def main() -> None:
 
     if args.episodes < 1:
         raise ValueError("The number of evaluation episodes must be at least 1.")
+    if args.render_delay < 0:
+        raise ValueError("The render delay cannot be negative.")
 
     checkpoint = torch.load(
         args.checkpoint,
         map_location="cpu",
-        weights_only=True,
+        # The checkpoint is produced by this project and contains NumPy
+        # scalar metadata that is not accepted by PyTorch's restricted loader.
+        weights_only=False,
     )
     config = checkpoint["config"]
 
@@ -75,23 +91,36 @@ def main() -> None:
     model.model.eval()
 
     rewards = []
+    ale_rewards = []
     lengths = []
     try:
         for episode in range(args.episodes):
             obs, _ = env.reset()
+            reward_calculator = features.RewardCalculator(obs)
             terminated = truncated = False
-            reward_total = 0.0
+            shaped_reward_total = 0.0
+            ale_reward_total = 0.0
             steps = 0
             while not (terminated or truncated):
                 action = model.predict(obs).argmax(dim=1).item()
-                obs, reward, terminated, truncated, _ = env.step(action)
-                reward_total += float(reward)
+                next_obs, reward, terminated, truncated, _ = env.step(action)
+                shaped_reward_total += reward_calculator.calculate(
+                    reward,
+                    obs,
+                    next_obs,
+                )
+                ale_reward_total += float(reward)
+                obs = next_obs
                 steps += 1
-            rewards.append(reward_total)
+                if args.render:
+                    time.sleep(args.render_delay)
+            rewards.append(shaped_reward_total)
+            ale_rewards.append(ale_reward_total)
             lengths.append(steps)
             print(
                 f"episode={episode + 1}/{args.episodes} "
-                f"reward={reward_total:.2f} steps={steps}"
+                f"shaped_reward={shaped_reward_total:.2f} "
+                f"ale_reward={ale_reward_total:.2f} steps={steps}"
             )
     finally:
         env.close()
@@ -100,10 +129,12 @@ def main() -> None:
     np.savez(
         args.output,
         episode_rewards=np.asarray(rewards, dtype=np.float32),
+        ale_episode_rewards=np.asarray(ale_rewards, dtype=np.float32),
         episode_lengths=np.asarray(lengths, dtype=np.int32),
     )
     print(
-        f"Evaluation complete: mean_reward={np.mean(rewards):.2f} "
+        f"Evaluation complete: mean_shaped_reward={np.mean(rewards):.2f} "
+        f"mean_ale_reward={np.mean(ale_rewards):.2f} "
         f"mean_length={np.mean(lengths):.2f}"
     )
     print(f"Saved evaluation results to {args.output}")
