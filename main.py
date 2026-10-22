@@ -7,6 +7,7 @@ from tqdm import tqdm
 from model import TetrisAI, ReplayBuffer
 import ale_py
 from preprocessing import BOARD_COLUMNS, BOARD_ROWS, extract_board
+import features
 
 
 class BoardObservation(gym.ObservationWrapper):
@@ -177,17 +178,25 @@ for episode in tqdm(range(n_episodes)):
     done = False
     episode_losses = []
     cumulative_episode_reward = 0.0
+    previous_features = {"holes": 0, "aggregate_height": 0, "bumpiness": 0}
 
     while not done:
         step_count += 1
         action = agent.get_action(obs)
         next_obs, reward, terminated, truncated, info = env.step(action)
-        cumulative_episode_reward += float(reward)
+        reward_features_dict = features.reward_features(next_obs)
+        line_cleared = features.line_cleared(obs, next_obs)
+        delta_holes = (reward_features_dict["holes"] - previous_features["holes"])
+        delta_height = (reward_features_dict["aggregate_height"] - previous_features["aggregate_height"])
+        delta_bumpiness = (reward_features_dict["bumpiness"] - previous_features["bumpiness"])
+
+        new_reward = (reward + line_cleared - 0.3 * delta_holes - 0.2 * delta_height - 0.05 * delta_bumpiness)
+        cumulative_episode_reward += float(new_reward)
 
         replay_buffer.add(
             observation=obs,
             action=action,
-            reward=reward,
+            reward=new_reward,
             next_observation=next_obs,
             terminated=terminated,
         )
@@ -208,6 +217,7 @@ for episode in tqdm(range(n_episodes)):
 
         done = terminated or truncated
         obs = next_obs
+        previous_features = reward_features_dict
     
     episode_return = info.get("episode", {}).get("r")
     episode_length = info.get("episode", {}).get("l")
@@ -230,7 +240,7 @@ for episode in tqdm(range(n_episodes)):
         f"preprocess={board_env.preprocessing_seconds - preprocessing_start:.2f}s "
         f"inference={agent.inference_seconds - inference_start:.2f}s "
         f"updates={agent.update_seconds - update_start:.2f}s "
-        f"loss={np.mean(episode_losses) if episode_losses else float('nan'):.4f} "
+        f"loss={np.mean(episode_losses) if episode_losses else float('nan'):.7f} "
         f"epsilon={agent.epsilon:.3f}"
     )
 

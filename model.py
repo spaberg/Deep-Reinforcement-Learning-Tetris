@@ -101,7 +101,6 @@ class TetrisAI:
         return loss.item()
 
 
-
 class ReplayBuffer:
     def __init__(self, capacity: int, obs_shape=(20, 10)):
         self.capacity = capacity
@@ -126,7 +125,7 @@ class ReplayBuffer:
         self.position = (self.position + 1) % self.capacity  # Advance position, overwriting the oldest transition when full.
         self.size = min(self.size + 1, self.capacity)
 
-    def sample_uniform(self, batch_size: int):
+    def sample_uniform(self, batch_size: int):  # supposedly consecutive observations are highly correlated, so we want to sample uniformly at random for faster training
         """Uniformly sample a random minibatch."""
 
         if self.size < batch_size:
