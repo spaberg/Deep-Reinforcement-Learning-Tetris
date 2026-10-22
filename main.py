@@ -1,18 +1,19 @@
-r"""Train a Tetris agent with DQN or PPO.
+r"""Train a Tetris agent with DQN, PPO-clip, or PPO-penalty.
 
 Examples:
     .\.venv\Scripts\python.exe main.py
     .\.venv\Scripts\python.exe main.py --algorithm dqn --timesteps 1000000
-    .\.venv\Scripts\python.exe main.py --algorithm ppo --timesteps 1000000
+    .\.venv\Scripts\python.exe main.py --algorithm clip --timesteps 1000000
+    .\.venv\Scripts\python.exe main.py --algorithm penalty --timesteps 1000000
 
 Useful options:
-    --algorithm dqn|ppo   Select the training algorithm (default: dqn).
+    --algorithm dqn|clip|penalty   Select the training algorithm (default: dqn).
     --timesteps N         Set the environment-step budget (default: 1000000).
     --output-dir PATH     Save checkpoints and results under PATH.
     --seed N              Use a reproducible random seed.
 
 DQN checkpoints are saved as tetris_dqn_<run>.pt. PPO checkpoints are saved
-as tetris_ppo_<run>.zip. Training results use the matching
+as tetris_ppo_clip_<run>.zip or tetris_ppo_penalty_<run>.zip. Training results use the matching
 training_results_<algorithm>_<run>.npz naming scheme.
 """
 
@@ -113,7 +114,7 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Train a Tetris agent.")
     parser.add_argument(
         "--algorithm",
-        choices=("dqn", "ppo"),
+        choices=("dqn", "clip", "penalty", "ppo"),
         default="dqn",
         help="Learning algorithm to train (default: dqn).",
     )
@@ -125,6 +126,8 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--seed", type=int, default=None)
     args = parser.parse_args()
+    if args.algorithm == "ppo":
+        args.algorithm = "clip"
     if args.timesteps < 1:
         parser.error("--timesteps must be at least 1.")
     return args
@@ -247,10 +250,27 @@ def train_dqn(args: argparse.Namespace) -> None:
 
 def train_ppo(args: argparse.Namespace) -> None:
     from PPO import EpisodeMetricsCallback, create_model, save_results
+    from PPOPenalty import PPOPenalty
 
     args.output_dir.mkdir(parents=True, exist_ok=True)
     env = make_environment()
-    model = create_model(env, learning_rate=3e-4, seed=args.seed)
+    if args.algorithm == "clip":
+        model = create_model(env, learning_rate=3e-4, seed=args.seed)
+    else:
+        model = PPOPenalty(
+            "MlpPolicy",
+            env,
+            learning_rate=3e-4,
+            n_steps=1024,
+            batch_size=64,
+            gamma=0.99,
+            gae_lambda=0.95,
+            initial_penalty_beta=1.0,
+            target_kl=0.01,
+            verbose=0,
+            seed=args.seed,
+            device="cpu",
+        )
     requested_timesteps = args.timesteps
     rollout_size = 1024
     total_timesteps = (
@@ -258,13 +278,13 @@ def train_ppo(args: argparse.Namespace) -> None:
     ) // rollout_size * rollout_size
     callback = EpisodeMetricsCallback(
         total_timesteps,
-        clip_range=0.2,
+        algorithm=args.algorithm,
         progress_formatter=format_episode_progress,
     )
     model.learn(total_timesteps=total_timesteps, callback=callback)
-    run_number = next_run_number(args.output_dir, "ppo")
-    checkpoint_path = args.output_dir / f"tetris_ppo_{run_number}"
-    results_path = args.output_dir / f"training_results_ppo_{run_number}.npz"
+    run_number = next_run_number(args.output_dir, f"ppo_{args.algorithm}")
+    checkpoint_path = args.output_dir / f"tetris_ppo_{args.algorithm}_{run_number}"
+    results_path = args.output_dir / f"training_results_ppo_{args.algorithm}_{run_number}.npz"
     model.save(checkpoint_path)
     save_results(results_path, callback)
     env.close()

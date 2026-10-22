@@ -1,11 +1,11 @@
-r"""Evaluate a saved DQN or PPO Tetris checkpoint.
+r"""Evaluate a saved DQN, PPO-clip, or PPO-penalty Tetris checkpoint.
 
 Examples:
     .\.venv\Scripts\python.exe evaluate.py --algorithm ppo --render
     .\.venv\Scripts\python.exe evaluate.py --model 1 --render
 
 Useful options:
-    --algorithm dqn|ppo   Select the checkpoint type (default: dqn).
+    --algorithm dqn|clip|penalty   Select the checkpoint type (default: dqn).
     --model N             Evaluate artifacts/tetris_<algorithm>_<N>.<suffix> (default: newest checkpoint).
     --checkpoint PATH     Evaluate an explicit .pt or .zip checkpoint.
     --episodes N          Number of evaluation episodes (default: 100).
@@ -68,12 +68,18 @@ class CloseOnQuit(gym.Wrapper):
 
 
 def find_latest_checkpoint(checkpoint_dir: Path, algorithm: str) -> Path:
-    pattern = f"tetris_{algorithm}_*.{'pt' if algorithm == 'dqn' else 'zip'}"
     checkpoints = []
-    for path in checkpoint_dir.glob(pattern):
-        match = re.fullmatch(rf"tetris_{algorithm}_(\d+)\.(pt|zip)", path.name)
-        if match:
-            checkpoints.append((int(match.group(1)), path))
+    stems = (
+        ("dqn",)
+        if algorithm == "dqn"
+        else (("ppo_clip", "ppo") if algorithm == "clip" else ("ppo_penalty",))
+    )
+    suffix = "pt" if algorithm == "dqn" else "zip"
+    for stem in stems:
+        for path in checkpoint_dir.glob(f"tetris_{stem}_*.{suffix}"):
+            match = re.fullmatch(rf"tetris_{stem}_(\d+)\.{suffix}", path.name)
+            if match:
+                checkpoints.append((int(match.group(1)), path))
     if not checkpoints:
         raise FileNotFoundError(
             f"No numbered {algorithm.upper()} checkpoints found in "
@@ -86,7 +92,7 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Evaluate a saved Tetris model.")
     parser.add_argument(
         "--algorithm",
-        choices=("dqn", "ppo"),
+        choices=("dqn", "clip", "penalty", "ppo"),
         default="dqn",
         help="Algorithm used by the checkpoint (default: dqn).",
     )
@@ -101,6 +107,8 @@ def parse_args() -> argparse.Namespace:
         default=Path("artifacts/evaluation_results.npz"),
     )
     args = parser.parse_args()
+    if args.algorithm == "ppo":
+        args.algorithm = "clip"
     if args.episodes < 1 or args.render_scale < 1:
         parser.error("episodes and render-scale must be at least 1.")
     if args.model is not None and args.model < 0:
@@ -145,8 +153,19 @@ def main() -> None:
         checkpoint_path = args.checkpoint
     elif args.model is not None:
         suffix = "pt" if args.algorithm == "dqn" else "zip"
-        checkpoint_path = Path("artifacts") / (
-            f"tetris_{args.algorithm}_{args.model}.{suffix}"
+        if args.algorithm == "dqn":
+            stems = ("dqn",)
+        elif args.algorithm == "clip":
+            stems = ("ppo_clip", "ppo")
+        else:
+            stems = ("ppo_penalty",)
+        candidates = [
+            Path("artifacts") / f"tetris_{stem}_{args.model}.{suffix}"
+            for stem in stems
+        ]
+        checkpoint_path = next(
+            (candidate for candidate in candidates if candidate.exists()),
+            candidates[0],
         )
     else:
         checkpoint_path = find_latest_checkpoint(Path("artifacts"), args.algorithm)
@@ -163,7 +182,11 @@ def main() -> None:
             model, observation
         )
     else:
-        model = PPO.load(checkpoint_path, env=env)
+        if args.algorithm == "penalty":
+            from PPOPenalty import PPOPenalty
+            model = PPOPenalty.load(checkpoint_path, env=env, device="cpu")
+        else:
+            model = PPO.load(checkpoint_path, env=env, device="cpu")
         get_action = lambda observation: ppo_action(model, observation)
 
     shaped_rewards = []

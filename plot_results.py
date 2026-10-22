@@ -6,22 +6,28 @@ import numpy as np
 
 """
 python plot_results.py --algorithm dqn
-python plot_results.py --algorithm ppo
+python plot_results.py --algorithm clip
+python plot_results.py --algorithm penalty
 """
 
 def default_results_path(algorithm: str) -> Path:
     output_dir = Path("artifacts")
-    result_paths = sorted(
-        output_dir.glob(f"training_results_{algorithm}_*.npz"),
-        key=lambda path: int(path.stem.rsplit("_", 1)[1]),
+    stems = (
+        ("dqn",)
+        if algorithm == "dqn"
+        else (("ppo_clip", "ppo") if algorithm == "clip" else ("ppo_penalty",))
     )
+    result_paths = []
+    for stem in stems:
+        result_paths.extend(output_dir.glob(f"training_results_{stem}_*.npz"))
+    result_paths.sort(key=lambda path: int(path.stem.rsplit("_", 1)[1]))
     if result_paths:
         return result_paths[-1]
     if algorithm == "dqn":
         legacy_path = output_dir / "training_results_1.npz"
         if legacy_path.exists():
             return legacy_path
-    return output_dir / f"training_results_{algorithm}_0.npz"
+    return output_dir / f"training_results_ppo_{algorithm}_0.npz"
 
 
 def moving_average(values: np.ndarray, window: int) -> np.ndarray:
@@ -36,7 +42,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Plot RL training results.")
     parser.add_argument(
         "--algorithm",
-        choices=("dqn", "ppo"),
+        choices=("dqn", "clip", "penalty", "ppo"),
         default="dqn",
         help="Algorithm whose results should be plotted (default: dqn).",
     )
@@ -60,6 +66,8 @@ def main() -> None:
         help="Optional path for saving the plot instead of only showing it.",
     )
     args = parser.parse_args()
+    if args.algorithm == "ppo":
+        args.algorithm = "clip"
     results_path = (
         args.results
         if args.results is not None
@@ -80,7 +88,13 @@ def main() -> None:
     length_average = moving_average(lengths, args.window)
 
     fig, axes = plt.subplots(ncols=3, figsize=(15, 5))
-    axes[0].set_title(f"{algorithm.upper()} episode rewards")
+    display_name = {
+        "dqn": "DQN",
+        "clip": "PPO-clip",
+        "penalty": "PPO-penalty",
+        "ppo": "PPO-clip",
+    }.get(algorithm, algorithm.upper())
+    axes[0].set_title(f"{display_name} episode rewards")
     axes[0].plot(
         np.arange(len(reward_average)) + args.window - 1,
         reward_average,
