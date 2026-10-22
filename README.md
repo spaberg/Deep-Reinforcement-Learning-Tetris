@@ -21,6 +21,24 @@ DQN remains the default when `--algorithm` is omitted. DQN checkpoints use
 Training result files use the matching
 `training_results_<algorithm>_<run>.npz` naming scheme.
 
+To continue training an existing checkpoint, pass it with
+`--continue-from`. The `--timesteps` value is the additional training budget,
+and the continuation is saved using the next available run number, so the
+source checkpoint is not overwritten:
+
+```powershell
+.\.venv\Scripts\python.exe main.py `
+    --algorithm clip `
+    --continue-from artifacts\tetris_ppo_clip_0.zip `
+    --timesteps 1000000
+```
+
+Use `--algorithm dqn`, `clip`, or `penalty` to match the checkpoint type.
+PPO resumes its optimizer and training counters; DQN also resumes its
+optimizer, target network, update counter, and exploration value. The DQN
+replay buffer is intentionally started empty because it is not stored in the
+checkpoint.
+
 `--timesteps` is the shared training budget for all algorithms. It counts
 environment transitions, not raw Atari frames or completed episodes. Episode
 lengths can therefore increase during training without changing the budget.

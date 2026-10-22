@@ -5,11 +5,13 @@ Examples:
     .\.venv\Scripts\python.exe main.py --algorithm dqn --timesteps 1000000
     .\.venv\Scripts\python.exe main.py --algorithm clip --timesteps 1000000
     .\.venv\Scripts\python.exe main.py --algorithm penalty --timesteps 1000000
+    .\.venv\Scripts\python.exe main.py --algorithm clip --continue-from artifacts\tetris_ppo_penalty_0 --timesteps 1000000
 
 Useful options:
     --algorithm dqn|clip|penalty   Select the training algorithm (default: dqn).
     --timesteps N         Set the environment-step budget (default: 1000000).
     --output-dir PATH     Save checkpoints and results under PATH.
+    --continue-from PATH  Resume a checkpoint and save the continuation as a new run.
     --seed N              Use a reproducible random seed.
 
 DQN checkpoints are saved as tetris_dqn_<run>.pt. PPO checkpoints are saved
@@ -120,6 +122,11 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--timesteps", type=int, default=1_000_000)
     parser.add_argument(
+        "--continue-from",
+        type=Path,
+        help="Resume this checkpoint instead of creating a new model.",
+    )
+    parser.add_argument(
         "--output-dir",
         type=Path,
         default=Path("artifacts"),
@@ -138,13 +145,43 @@ def train_dqn(args: argparse.Namespace) -> None:
     env = make_environment()
     if not isinstance(env.action_space, gym.spaces.Discrete):
         raise TypeError("Tetris requires a discrete action space.")
-    model = TetrisAI(
-        batch_size=32,
-        target_update_frequency=1000,
-        learning_rate=1e-4,
-        n_actions=env.action_space.n,
-    )
+    if args.continue_from is None:
+        model = TetrisAI(
+            batch_size=32,
+            target_update_frequency=1000,
+            learning_rate=1e-4,
+            n_actions=env.action_space.n,
+        )
+    else:
+        checkpoint = torch.load(
+            args.continue_from,
+            map_location="cpu",
+            weights_only=False,
+        )
+        if checkpoint.get("algorithm", "dqn") != "dqn":
+            raise ValueError(
+                f"{args.continue_from} is not a DQN checkpoint."
+            )
+        config = checkpoint["config"]
+        if config["n_actions"] != env.action_space.n:
+            raise ValueError(
+                "The checkpoint action space does not match the environment."
+            )
+        model = TetrisAI(
+            batch_size=config["batch_size"],
+            target_update_frequency=config["target_update_frequency"],
+            learning_rate=config["learning_rate"],
+            n_actions=config["n_actions"],
+        )
+        model.model.load_state_dict(checkpoint["model_state_dict"])
+        model.target_model.load_state_dict(
+            checkpoint["target_model_state_dict"]
+        )
+        model.optimizer.load_state_dict(checkpoint["optimizer_state_dict"])
+        model.steps = checkpoint["steps"]
     agent = DQNAgent(env, model)
+    if args.continue_from is not None:
+        agent.epsilon = checkpoint["epsilon"]
     replay_buffer = ReplayBuffer(capacity=10000)
     episode_rewards = []
     episode_lengths = []
@@ -251,10 +288,25 @@ def train_dqn(args: argparse.Namespace) -> None:
 def train_ppo(args: argparse.Namespace) -> None:
     from PPO import EpisodeMetricsCallback, create_model, save_results
     from PPOPenalty import PPOPenalty
+    from stable_baselines3 import PPO as StablePPO
 
     args.output_dir.mkdir(parents=True, exist_ok=True)
     env = make_environment()
-    if args.algorithm == "clip":
+    resumed = args.continue_from is not None
+    if args.continue_from is not None:
+        if args.algorithm == "clip":
+            model = StablePPO.load(
+                args.continue_from,
+                env=env,
+                device="cpu",
+            )
+        else:
+            model = PPOPenalty.load(
+                args.continue_from,
+                env=env,
+                device="cpu",
+            )
+    elif args.algorithm == "clip":
         model = create_model(env, learning_rate=3e-4, seed=args.seed)
     else:
         model = PPOPenalty(
@@ -281,7 +333,11 @@ def train_ppo(args: argparse.Namespace) -> None:
         algorithm=args.algorithm,
         progress_formatter=format_episode_progress,
     )
-    model.learn(total_timesteps=total_timesteps, callback=callback)
+    model.learn(
+        total_timesteps=total_timesteps,
+        callback=callback,
+        reset_num_timesteps=not resumed,
+    )
     run_number = next_run_number(args.output_dir, f"ppo_{args.algorithm}")
     checkpoint_path = args.output_dir / f"tetris_ppo_{args.algorithm}_{run_number}"
     results_path = args.output_dir / f"training_results_ppo_{args.algorithm}_{run_number}.npz"

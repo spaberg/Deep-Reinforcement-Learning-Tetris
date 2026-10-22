@@ -33,6 +33,7 @@ class EpisodeMetricsCallback(BaseCallback):
 
     def _on_training_start(self) -> None:
         self.episode_start = time.perf_counter()
+        self.last_progress_timestep = self.num_timesteps
         self.progress_bar = tqdm(
             total=self.total_timesteps,
             desc=f"{self.algorithm.upper()} training",
@@ -54,8 +55,9 @@ class EpisodeMetricsCallback(BaseCallback):
                 elapsed = time.perf_counter() - self.episode_start
                 episode_number = len(self.episode_rewards) + 1
                 loss = self.episode_losses[-1] if self.episode_losses else np.nan
-                tqdm.write(
-                    self.progress_formatter(
+                if self.progress_bar is not None:
+                    self.progress_bar.set_postfix_str(
+                        self.progress_formatter(
                         episode=episode_number,
                         steps=int(episode["l"]),
                         updates=self.num_timesteps // 1024,
@@ -68,7 +70,8 @@ class EpisodeMetricsCallback(BaseCallback):
                         shaped_reward=float(episode["r"]),
                         step_rewards=self.current_step_rewards,
                         ),
-                )
+                        refresh=False,
+                    )
                 self.episode_rewards.append(float(episode["r"]))
                 self.episode_lengths.append(int(episode["l"]))
                 self.current_step_rewards.clear()
