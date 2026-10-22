@@ -1,303 +1,292 @@
-import numpy as np
-import gymnasium as gym
-import torch
+r"""Train a Tetris agent with DQN or PPO.
+
+Examples:
+    .\.venv\Scripts\python.exe main.py
+    .\.venv\Scripts\python.exe main.py --algorithm dqn --timesteps 1000000
+    .\.venv\Scripts\python.exe main.py --algorithm ppo --timesteps 1000000
+
+Useful options:
+    --algorithm dqn|ppo   Select the training algorithm (default: dqn).
+    --timesteps N         Set the environment-step budget (default: 1000000).
+    --output-dir PATH     Save checkpoints and results under PATH.
+    --seed N              Use a reproducible random seed.
+
+DQN checkpoints are saved as tetris_dqn_<run>.pt. PPO checkpoints are saved
+as tetris_ppo_<run>.zip. Training results use the matching
+training_results_<algorithm>_<run>.npz naming scheme.
+"""
+
+import argparse
 import time
+from collections.abc import Sequence
 from pathlib import Path
+
+import gymnasium as gym
+import numpy as np
+import torch
 from tqdm import tqdm
-from model import TetrisAI, ReplayBuffer
-import ale_py
-from preprocessing import BOARD_COLUMNS, BOARD_ROWS, extract_board
-import rewards
+
+from DQN import ReplayBuffer, TetrisAI
+from environment import make_environment, next_run_number
 
 
-class BoardObservation(gym.ObservationWrapper):
-    """Expose the extracted boolean board instead of the raw Atari frame."""
-
-    def __init__(self, env: gym.Env):
-        super().__init__(env)
-        self.preprocessing_seconds = 0.0
-        self.preprocessing_calls = 0
-        self.observation_space = gym.spaces.MultiBinary(
-            n=(BOARD_ROWS, BOARD_COLUMNS),
-        )
-
-    def observation(self, observation: np.ndarray) -> np.ndarray:
-        start = time.perf_counter()
-        board = extract_board(observation)
-        self.preprocessing_seconds += time.perf_counter() - start
-        self.preprocessing_calls += 1
-        if board.shape != (BOARD_ROWS, BOARD_COLUMNS):
-            raise ValueError(f"Expected board shape {(BOARD_ROWS, BOARD_COLUMNS)}, got {board.shape}")
-        if board.dtype != np.bool_ or not np.all(np.isin(board, (False, True))):
-            raise ValueError("Extracted board must contain only boolean values")
-        return board
-
-
-class TetrisAgent:
-    def __init__(
-        self,
-        env: gym.Env,
-        initial_epsilon: float,
-        epsilon_decay: float,
-        final_epsilon: float,
-        model: TetrisAI,
-        discount_factor: float = 0.95,
-    ):
-        self.env = env
-        self.discount_factor = discount_factor
-        self.epsilon = initial_epsilon
-        self.epsilon_decay = epsilon_decay
-        self.final_epsilon = final_epsilon
-        self.model = model
-        self.inference_seconds = 0.0
-        self.inference_calls = 0
-        self.update_seconds = 0.0
-        self.update_calls = 0
-
-    def get_action(self, obs: np.ndarray) -> int:  # epsilon greedy policy
-        if np.random.random() < self.epsilon:
-            return self.env.action_space.sample()
-
-        start = time.perf_counter()
-        q_values = self.model.predict(obs)
-        self.inference_seconds += time.perf_counter() - start
-        self.inference_calls += 1
-        action = q_values.argmax(dim=1).item()
-        return action
-    
-    def update(self, batch):
-        start = time.perf_counter()
-        observations, actions, rewards, next_observations, terminated = batch
-        device = self.model.device
-
-        observations = torch.as_tensor(
-            observations, dtype=torch.float32, device=device
-        ).unsqueeze(1)
-
-        actions = torch.as_tensor(
-            actions, dtype=torch.long, device=device
-        )
-        rewards = torch.as_tensor(
-            rewards, dtype=torch.float32, device=device
-        )
-        next_observations = torch.as_tensor(
-            next_observations, dtype=torch.float32, device=device
-        ).unsqueeze(1)
-        terminated = torch.as_tensor(
-            terminated, dtype=torch.float32, device=device
-        )
-
-        q_values = self.model.model(observations).gather(
-            1, actions.unsqueeze(1)
-        ).squeeze(1)
-
-        with torch.no_grad():
-            next_q_values = self.model.target_model(
-                next_observations
-            ).max(dim=1).values
-
-            targets = (
-                rewards
-                + self.discount_factor
-                * (1.0 - terminated)
-                * next_q_values
-            )
-
-        loss = self.model.train(q_values, targets)
-        self.update_seconds += time.perf_counter() - start
-        self.update_calls += 1
-
-        """print(
-            f"loss={loss:.12e} | "
-            f"Q mean={q_values.mean().item():.8f} | "
-            f"target mean={targets.mean().item():.8f} | "
-            f"TD error max={(targets - q_values).abs().max().item():.8e} | "
-            f"reward mean={rewards.mean().item():.4f}"
-        )"""
-
-        return loss
-
-
-    def decay_epsilon(self):
-        self.epsilon = max(self.final_epsilon, self.epsilon - self.epsilon_decay)
-
-print(torch.cuda.is_available())
-gym.register_envs(ale_py)
-
-# Create environment and agent
-env = gym.make("ALE/Tetris-v5")
-board_env = BoardObservation(env)
-
-n_episodes = 1000
-env = gym.wrappers.RecordEpisodeStatistics(board_env, buffer_length=n_episodes)
-
-if not isinstance(env.action_space, gym.spaces.Discrete):
-    raise TypeError("Tetris requires a discrete action space.")
-
-model = TetrisAI(
-    batch_size=32,
-    target_update_frequency=1000,
-    learning_rate=1e-4,
-    n_actions=env.action_space.n,
-)
-print(
-    f"device={model.device} parameters={model.parameter_count()} "
-    f"loss={model.loss_fn.__class__.__name__}"
-)
-print(
-    "Rewards: shaped reward = ALE reward + survival bonus "
-    "- hole/height/bumpiness penalties"
-)
-
-agent = TetrisAgent(
-    env=env,
-    initial_epsilon=1.0,
-    epsilon_decay=0.001,
-    final_epsilon=0.05,
-    model=model,
-    discount_factor=0.99,
-)
-
-replay_buffer = ReplayBuffer(
-    capacity=10000,
-    obs_shape=(BOARD_ROWS, BOARD_COLUMNS),
-)
-
-# Collect and save training results for later plotting and evaluation.
-output_dir = Path("artifacts")
-output_dir.mkdir(exist_ok=True)
-episode_rewards = []
-episode_environment_rewards = []
-episode_lengths = []
-episode_losses_history = []
-
-# Main DQN training loop: collect transitions and update the network.
-for episode in tqdm(range(n_episodes)):
-    episode_start = time.perf_counter()
-    preprocessing_start = board_env.preprocessing_seconds
-    inference_start = agent.inference_seconds
-    update_start = agent.update_seconds
-    update_calls_start = agent.update_calls
-    step_count = 0
-    obs, info = env.reset()
-    done = False
-    episode_losses = []
-    cumulative_episode_reward = 0.0
-    cumulative_environment_reward = 0.0
-    step_rewards = []
-    reward_calculator = rewards.RewardCalculator(obs)
-
-    while not done:
-        step_count += 1
-        action = agent.get_action(obs)
-        next_obs, reward, terminated, truncated, info = env.step(action)
-
-        environment_reward = float(reward)
-        new_reward = float(
-            reward_calculator.calculate(
-                environment_reward,
-                obs,
-                next_obs,
-                terminated=terminated,
-            )
-        )
-        cumulative_environment_reward += environment_reward
-        step_rewards.append(new_reward)
-        cumulative_episode_reward += new_reward
-
-        replay_buffer.add(
-            observation=obs,
-            action=action,
-            reward=new_reward,
-            next_observation=next_obs,
-            terminated=terminated,
-        )
-
-        if len(replay_buffer) >= model.batch_size:
-            batch = replay_buffer.sample_uniform(model.batch_size)
-            loss = agent.update(batch)
-            episode_losses.append(loss)
-
-        done = terminated or truncated
-        obs = next_obs
-    
-    episode_rewards.append(cumulative_episode_reward)
-    episode_environment_rewards.append(cumulative_environment_reward)
-    episode_lengths.append(step_count)
-    episode_losses_history.append(
-        np.mean(episode_losses) if episode_losses else np.nan
-    )
-
-    agent.decay_epsilon()
-
-    elapsed = time.perf_counter() - episode_start
-    episode_update_calls = agent.update_calls - update_calls_start
-    tqdm.write(
-        f"episode={episode} steps={step_count} updates={episode_update_calls} "
-        f"time={elapsed:.2f}s ({elapsed / step_count:.4f}s/step) "
-        f"env_step={elapsed - (agent.inference_seconds - inference_start) - (agent.update_seconds - update_start):.2f}s "
-        f"preprocess={board_env.preprocessing_seconds - preprocessing_start:.2f}s "
-        f"inference={agent.inference_seconds - inference_start:.2f}s "
-        f"updates={agent.update_seconds - update_start:.2f}s "
-        f"loss={np.mean(episode_losses) if episode_losses else float('nan'):.7f} "
-        f"epsilon={agent.epsilon:.3f} "
-        f"shaped_reward={cumulative_episode_reward:.2f} "
-        f"ale_reward={cumulative_environment_reward:.2f} "
-        f"step_reward_range=({min(step_rewards, default=float('nan')):.2f},"
+def format_episode_progress(
+    *,
+    episode: int,
+    steps: int,
+    updates: int,
+    elapsed: float,
+    loss: float,
+    epsilon: float | None,
+    clip_range: float | None,
+    shaped_reward: float,
+    ale_reward: float,
+    step_rewards: Sequence[float],
+) -> str:
+    epsilon_text = f"{epsilon:.3f}" if epsilon is not None else "n/a"
+    clip_text = f"{clip_range:.3f}" if clip_range is not None else "n/a"
+    return (
+        f"episode={episode} steps={steps} updates={updates} "
+        f"time={elapsed:.2f}s loss={loss:.7f} "
+        f"epsilon={epsilon_text} clip_range={clip_text} "
+        f"shaped_reward={shaped_reward:.2f} ale_reward={ale_reward:.2f} "
+        f"step_reward_range=("
+        f"{min(step_rewards, default=float('nan')):.2f},"
         f"{max(step_rewards, default=float('nan')):.2f})"
     )
 
-# After training: save the model, persist episode results, and print a summary.
-run_number = 1
-while True:
-    checkpoint_path = output_dir / f"tetris_dqn_{run_number}.pt"
-    results_path = output_dir / f"training_results_{run_number}.npz"
-    if not checkpoint_path.exists() and not results_path.exists():
-        break
-    run_number += 1
 
-torch.save(
-    {
-        "model_state_dict": model.model.state_dict(),
-        "target_model_state_dict": model.target_model.state_dict(),
-        "optimizer_state_dict": model.optimizer.state_dict(),
-        "steps": model.steps,
-        "epsilon": agent.epsilon,
-        "episode": n_episodes,
-        "config": {
-            "batch_size": model.batch_size,
-            "target_update_frequency": model.target_update_frequency,
-            "learning_rate": model.optimizer.param_groups[0]["lr"],
-            "discount_factor": agent.discount_factor,
-            "n_actions": env.action_space.n,
+class DQNAgent:
+    def __init__(self, env, model: TetrisAI):
+        self.env = env
+        self.model = model
+        self.discount_factor = 0.99
+        self.epsilon = 1.0
+        self.epsilon_decay = 0.001
+        self.final_epsilon = 0.05
+
+    def get_action(self, observation: np.ndarray) -> int:
+        if np.random.random() < self.epsilon:
+            return self.env.action_space.sample()
+        return self.model.predict(observation).argmax(dim=1).item()
+
+    def update(self, batch) -> float:
+        observations, actions, batch_rewards, next_observations, terminated = batch
+        device = self.model.device
+        observations_tensor = torch.as_tensor(
+            observations, dtype=torch.float32, device=device
+        ).unsqueeze(1)
+        actions_tensor = torch.as_tensor(
+            actions, dtype=torch.long, device=device
+        )
+        rewards_tensor = torch.as_tensor(
+            batch_rewards, dtype=torch.float32, device=device
+        )
+        next_observations_tensor = torch.as_tensor(
+            next_observations, dtype=torch.float32, device=device
+        ).unsqueeze(1)
+        terminated_tensor = torch.as_tensor(
+            terminated, dtype=torch.float32, device=device
+        )
+        q_values = self.model.model(observations_tensor).gather(
+            1, actions_tensor.unsqueeze(1)
+        ).squeeze(1)
+        with torch.no_grad():
+            next_q_values = self.model.target_model(
+                next_observations_tensor
+            ).max(dim=1).values
+            targets = (
+                rewards_tensor
+                + self.discount_factor
+                * (1.0 - terminated_tensor)
+                * next_q_values
+            )
+        return self.model.train(q_values, targets)
+
+    def decay_epsilon(self) -> None:
+        self.epsilon = max(
+            self.final_epsilon,
+            self.epsilon - self.epsilon_decay,
+        )
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Train a Tetris agent.")
+    parser.add_argument(
+        "--algorithm",
+        choices=("dqn", "ppo"),
+        default="dqn",
+        help="Learning algorithm to train (default: dqn).",
+    )
+    parser.add_argument("--timesteps", type=int, default=1_000_000)
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=Path("artifacts"),
+    )
+    parser.add_argument("--seed", type=int, default=None)
+    args = parser.parse_args()
+    if args.timesteps < 1:
+        parser.error("--timesteps must be at least 1.")
+    return args
+
+
+def train_dqn(args: argparse.Namespace) -> None:
+    args.output_dir.mkdir(parents=True, exist_ok=True)
+    env = make_environment()
+    if not isinstance(env.action_space, gym.spaces.Discrete):
+        raise TypeError("Tetris requires a discrete action space.")
+    model = TetrisAI(
+        batch_size=32,
+        target_update_frequency=1000,
+        learning_rate=1e-4,
+        n_actions=env.action_space.n,
+    )
+    agent = DQNAgent(env, model)
+    replay_buffer = ReplayBuffer(capacity=10000)
+    episode_rewards = []
+    ale_rewards = []
+    episode_lengths = []
+    episode_losses = []
+
+    total_steps = 0
+    progress_bar = tqdm(
+        total=args.timesteps,
+        desc="DQN training",
+        unit="step",
+    )
+    try:
+        while total_steps < args.timesteps:
+            episode_start = time.perf_counter()
+            observation, _ = env.reset(
+                seed=args.seed if total_steps == 0 else None
+            )
+            shaped_total = 0.0
+            ale_total = 0.0
+            losses = []
+            step_rewards = []
+            steps = 0
+            terminated = truncated = False
+            while (
+                not (terminated or truncated)
+                and total_steps < args.timesteps
+            ):
+                action = agent.get_action(observation)
+                next_observation, shaped_reward, terminated, truncated, info = (
+                    env.step(action)
+                )
+                shaped_reward = float(shaped_reward)
+                environment_reward = float(info["ale_reward"])
+                step_rewards.append(shaped_reward)
+                replay_buffer.add(
+                    observation,
+                    action,
+                    shaped_reward,
+                    next_observation,
+                    terminated,
+                )
+                if len(replay_buffer) >= model.batch_size:
+                    losses.append(
+                        agent.update(
+                            replay_buffer.sample_uniform(model.batch_size)
+                        )
+                    )
+                shaped_total += shaped_reward
+                ale_total += environment_reward
+                steps += 1
+                total_steps += 1
+                progress_bar.update(1)
+                observation = next_observation
+            if terminated or truncated:
+                episode_rewards.append(shaped_total)
+                ale_rewards.append(ale_total)
+                episode_lengths.append(steps)
+                episode_losses.append(np.mean(losses) if losses else np.nan)
+                agent.decay_epsilon()
+                tqdm.write(format_episode_progress(
+                    episode=len(episode_rewards),
+                    steps=steps,
+                    updates=model.steps,
+                    elapsed=time.perf_counter() - episode_start,
+                    loss=episode_losses[-1],
+                    epsilon=agent.epsilon,
+                    clip_range=None,
+                    shaped_reward=shaped_total,
+                    ale_reward=ale_total,
+                    step_rewards=step_rewards,
+                ))
+    finally:
+        progress_bar.close()
+
+    run_number = next_run_number(args.output_dir, "dqn")
+    checkpoint_path = args.output_dir / f"tetris_dqn_{run_number}.pt"
+    results_path = args.output_dir / f"training_results_dqn_{run_number}.npz"
+    torch.save(
+        {
+            "algorithm": "dqn",
+            "model_state_dict": model.model.state_dict(),
+            "target_model_state_dict": model.target_model.state_dict(),
+            "optimizer_state_dict": model.optimizer.state_dict(),
+            "steps": model.steps,
+            "epsilon": agent.epsilon,
+            "episode": len(episode_rewards),
+            "config": {
+                "batch_size": model.batch_size,
+                "target_update_frequency": model.target_update_frequency,
+                "learning_rate": model.optimizer.param_groups[0]["lr"],
+                "discount_factor": agent.discount_factor,
+                "n_actions": env.action_space.n,
+            },
         },
-    },
-    checkpoint_path,
-)
+        checkpoint_path,
+    )
+    np.savez(
+        results_path,
+        algorithm=np.asarray("dqn"),
+        episode_rewards=np.asarray(episode_rewards, dtype=np.float32),
+        ale_episode_rewards=np.asarray(ale_rewards, dtype=np.float32),
+        episode_lengths=np.asarray(episode_lengths, dtype=np.int32),
+        episode_losses=np.asarray(episode_losses, dtype=np.float32),
+    )
+    env.close()
+    print(f"Saved model checkpoint to {checkpoint_path}")
+    print(f"Saved episode results to {results_path}")
 
-np.savez(
-    results_path,
-    episode_rewards=np.asarray(episode_rewards, dtype=np.float32),
-    ale_episode_rewards=np.asarray(episode_environment_rewards, dtype=np.float32),
-    episode_lengths=np.asarray(episode_lengths, dtype=np.int32),
-    episode_losses=np.asarray(episode_losses_history, dtype=np.float32),
-)
 
-summary_window = min(100, len(episode_rewards))
-recent_rewards = np.asarray(episode_rewards[-summary_window:])
-recent_environment_rewards = np.asarray(
-    episode_environment_rewards[-summary_window:]
-)
-print(
-    f"\nTraining complete: episodes={n_episodes} updates={model.steps} "
-    f"mean_shaped_reward={np.mean(episode_rewards):.2f} "
-    f"mean_ale_reward={np.mean(episode_environment_rewards):.2f} "
-    f"mean_shaped_reward_last_{summary_window}={np.mean(recent_rewards):.2f} "
-    f"mean_ale_reward_last_{summary_window}="
-    f"{np.mean(recent_environment_rewards):.2f} "
-    f"best_shaped_reward={np.max(episode_rewards):.2f}"
-)
-print(f"Saved model checkpoint to {checkpoint_path}")
-print(f"Saved episode results to {results_path}")
+def train_ppo(args: argparse.Namespace) -> None:
+    from PPO import EpisodeMetricsCallback, create_model, save_results
 
-env.close()
+    args.output_dir.mkdir(parents=True, exist_ok=True)
+    env = make_environment()
+    model = create_model(env, learning_rate=3e-4, seed=args.seed)
+    requested_timesteps = args.timesteps
+    rollout_size = 1024
+    total_timesteps = (
+        max(requested_timesteps, rollout_size) + rollout_size - 1
+    ) // rollout_size * rollout_size
+    callback = EpisodeMetricsCallback(
+        total_timesteps,
+        clip_range=0.2,
+        progress_formatter=format_episode_progress,
+    )
+    model.learn(total_timesteps=total_timesteps, callback=callback)
+    run_number = next_run_number(args.output_dir, "ppo")
+    checkpoint_path = args.output_dir / f"tetris_ppo_{run_number}"
+    results_path = args.output_dir / f"training_results_ppo_{run_number}.npz"
+    model.save(checkpoint_path)
+    save_results(results_path, callback)
+    env.close()
+    print(f"Saved model checkpoint to {checkpoint_path}.zip")
+    print(f"Saved episode results to {results_path}")
+
+
+def main() -> None:
+    args = parse_args()
+    if args.algorithm == "dqn":
+        train_dqn(args)
+    else:
+        train_ppo(args)
+
+
+if __name__ == "__main__":
+    main()

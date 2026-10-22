@@ -5,6 +5,13 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 
+def default_results_path() -> Path:
+    current = Path("artifacts/training_results_dqn_0.npz")
+    if current.exists():
+        return current
+    return Path("artifacts/training_results_1.npz")
+
+
 def moving_average(values: np.ndarray, window: int) -> np.ndarray:
     if window < 1:
         raise ValueError("The smoothing window must be at least 1.")
@@ -14,12 +21,12 @@ def moving_average(values: np.ndarray, window: int) -> np.ndarray:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Plot DQN training results.")
+    parser = argparse.ArgumentParser(description="Plot RL training results.")
     parser.add_argument(
         "results",
         nargs="?",
         type=Path,
-        default=Path("artifacts/training_results.npz"),
+        default=default_results_path(),
         help="Path to the results .npz file.",
     )
     parser.add_argument(
@@ -40,12 +47,13 @@ def main() -> None:
         rewards = results["episode_rewards"]
         lengths = results["episode_lengths"]
         losses = results["episode_losses"]
+        algorithm = str(results["algorithm"]) if "algorithm" in results else "dqn"
 
     reward_average = moving_average(rewards, args.window)
     length_average = moving_average(lengths, args.window)
 
     fig, axes = plt.subplots(ncols=3, figsize=(15, 5))
-    axes[0].set_title("Episode rewards")
+    axes[0].set_title(f"{algorithm.upper()} episode rewards")
     axes[0].plot(
         np.arange(len(reward_average)) + args.window - 1,
         reward_average,
