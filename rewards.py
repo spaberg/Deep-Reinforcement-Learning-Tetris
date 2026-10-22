@@ -1,14 +1,14 @@
 import numpy as np
 
 
-ENVIRONMENT_REWARD_WEIGHT = 1.0
-SURVIVAL_REWARD = 0.01
-BASE_HOLE_WEIGHT = 0.2
-ENCLOSED_HOLE_WEIGHT = 1.0
-OVERHANG_HOLE_WEIGHT = 0.5
-AGGREGATE_HEIGHT_WEIGHT = 0.1
-MAX_HEIGHT_WEIGHT = 0.2
-BUMPINESS_WEIGHT = 0.05
+ENVIRONMENT_REWARD_WEIGHT = 2.0
+SURVIVAL_REWARD = 0.005
+BASE_HOLE_WEIGHT = -0.02
+ENCLOSED_HOLE_WEIGHT = -0.03
+OVERHANG_HOLE_WEIGHT = -0.02
+AGGREGATE_HEIGHT_WEIGHT = -0.01
+MAX_HEIGHT_WEIGHT = -0.02
+BUMPINESS_WEIGHT = -0.03
 SPAWN_ROWS = 4
 
 
@@ -213,10 +213,10 @@ class RewardCalculator:
         shaped_reward = (
             ENVIRONMENT_REWARD_WEIGHT * float(environment_reward)
             + SURVIVAL_REWARD * float(not terminated)
-            - BASE_HOLE_WEIGHT * delta_holes
-            - AGGREGATE_HEIGHT_WEIGHT * delta_height
-            - MAX_HEIGHT_WEIGHT * delta_max_height
-            - BUMPINESS_WEIGHT * delta_bumpiness
+            + BASE_HOLE_WEIGHT * delta_holes
+            + AGGREGATE_HEIGHT_WEIGHT * delta_height
+            + MAX_HEIGHT_WEIGHT * delta_max_height
+            + BUMPINESS_WEIGHT * delta_bumpiness
         )
         self.previous_features = current_features
         return shaped_reward
