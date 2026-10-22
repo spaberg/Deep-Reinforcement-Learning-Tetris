@@ -190,6 +190,7 @@ for episode in tqdm(range(n_episodes)):
             obs,
             next_obs,
         )
+        new_reward += 0.001  # longevity reward
         cumulative_episode_reward += float(new_reward)
 
         replay_buffer.add(
