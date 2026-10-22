@@ -10,17 +10,50 @@ AGGREGATE_HEIGHT_WEIGHT = 0.2
 BUMPINESS_WEIGHT = 0.05
 
 
+def settled_board(board: np.ndarray) -> np.ndarray:
+    """Return occupied cells connected to the bottom of the board."""
+    occupied = np.asarray(board, dtype=np.bool_)
+    settled = np.zeros_like(occupied)
+    pending = [
+        (occupied.shape[0] - 1, column)
+        for column in range(occupied.shape[1])
+        if occupied[-1, column]
+    ]
+    while pending:
+        row, column = pending.pop()
+        if settled[row, column]:
+            continue
+        settled[row, column] = True
+        for neighbor in (
+            (row - 1, column),
+            (row + 1, column),
+            (row, column - 1),
+            (row, column + 1),
+        ):
+            neighbor_row, neighbor_column = neighbor
+            if (
+                0 <= neighbor_row < occupied.shape[0]
+                and 0 <= neighbor_column < occupied.shape[1]
+                and occupied[neighbor_row, neighbor_column]
+                and not settled[neighbor_row, neighbor_column]
+            ):
+                pending.append(neighbor)
+    return settled
+
+
 def count_holes(board: np.ndarray) -> float:
     """Calculate weighted hole cells, grouping connected cavities."""
+    settled = settled_board(board)
+
     hole_cells = set()
-    for col in range(board.shape[1]):
-        occupied_rows = np.flatnonzero(board[:, col])
+    for col in range(settled.shape[1]):
+        occupied_rows = np.flatnonzero(settled[:, col])
         if len(occupied_rows):
             top = occupied_rows[0]
             hole_cells.update(
                 (row, col)
-                for row in range(top, board.shape[0])
-                if not board[row, col]
+                for row in range(top, settled.shape[0])
+                if not settled[row, col]
             )
 
     holes = 0.0
@@ -45,8 +78,8 @@ def count_holes(board: np.ndarray) -> float:
             continue
 
         row, col = next(iter(component))
-        enclosed_left = col == 0 or board[row, col - 1]
-        enclosed_right = col == board.shape[1] - 1 or board[row, col + 1]
+        enclosed_left = col == 0 or settled[row, col - 1]
+        enclosed_right = col == settled.shape[1] - 1 or settled[row, col + 1]
         holes += (
             ENCLOSED_HOLE_WEIGHT
             if enclosed_left and enclosed_right
@@ -103,10 +136,11 @@ def bumpiness(board):
 
 def reward_features(board: np.ndarray):
     """Compute features for the reward function."""
+    settled = settled_board(board)
     return {
-        "holes": count_holes(board),
-        "aggregate_height": aggregate_height(board),
-        "bumpiness": bumpiness(board),
+        "holes": count_holes(settled),
+        "aggregate_height": aggregate_height(settled),
+        "bumpiness": bumpiness(settled),
     }
 
 
