@@ -144,6 +144,10 @@ print(
     f"device={model.device} parameters={model.parameter_count()} "
     f"loss={model.loss_fn.__class__.__name__}"
 )
+print(
+    "Rewards: shaped reward = ALE reward + line-clear bonus "
+    "- hole/height/bumpiness penalties"
+)
 
 agent = TetrisAgent(
     env=env,
@@ -163,6 +167,7 @@ replay_buffer = ReplayBuffer(
 output_dir = Path("artifacts")
 output_dir.mkdir(exist_ok=True)
 episode_rewards = []
+episode_environment_rewards = []
 episode_lengths = []
 episode_losses_history = []
 
@@ -178,6 +183,8 @@ for episode in tqdm(range(n_episodes)):
     done = False
     episode_losses = []
     cumulative_episode_reward = 0.0
+    cumulative_environment_reward = 0.0
+    step_rewards = []
     reward_calculator = features.RewardCalculator(obs)
 
     while not done:
@@ -185,12 +192,17 @@ for episode in tqdm(range(n_episodes)):
         action = agent.get_action(obs)
         next_obs, reward, terminated, truncated, info = env.step(action)
 
-        new_reward = reward_calculator.calculate(
-            reward,
-            obs,
-            next_obs,
+        environment_reward = float(reward)
+        new_reward = float(
+            reward_calculator.calculate(
+                environment_reward,
+                obs,
+                next_obs,
+            )
         )
-        cumulative_episode_reward += float(new_reward)
+        cumulative_environment_reward += environment_reward
+        step_rewards.append(new_reward)
+        cumulative_episode_reward += new_reward
 
         replay_buffer.add(
             observation=obs,
@@ -204,28 +216,16 @@ for episode in tqdm(range(n_episodes)):
             batch = replay_buffer.sample_uniform(model.batch_size)
             loss = agent.update(batch)
             episode_losses.append(loss)
-            """if model.steps % 1000 == 0:
-                print(
-                    f"Reward min/max: "
-                    f"{batch[2].min():.4f} / {batch[2].max():.4f}"
-                )
-                print(
-                    f"Nonzero rewards: "
-                    f"{np.count_nonzero(batch[2])}/{len(batch[2])}"
-                )"""
 
         done = terminated or truncated
         obs = next_obs
     
-    episode_return = info.get("episode", {}).get("r")
-    episode_length = info.get("episode", {}).get("l")
     episode_rewards.append(cumulative_episode_reward)
+    episode_environment_rewards.append(cumulative_environment_reward)
     episode_lengths.append(step_count)
     episode_losses_history.append(
         np.mean(episode_losses) if episode_losses else np.nan
     )
-
-    #print(f"episode reward={cumulative_episode_reward}")
 
     agent.decay_epsilon()
 
@@ -239,11 +239,22 @@ for episode in tqdm(range(n_episodes)):
         f"inference={agent.inference_seconds - inference_start:.2f}s "
         f"updates={agent.update_seconds - update_start:.2f}s "
         f"loss={np.mean(episode_losses) if episode_losses else float('nan'):.7f} "
-        f"epsilon={agent.epsilon:.3f}"
+        f"epsilon={agent.epsilon:.3f} "
+        f"shaped_reward={cumulative_episode_reward:.2f} "
+        f"ale_reward={cumulative_environment_reward:.2f} "
+        f"step_reward_range=({min(step_rewards, default=float('nan')):.2f},"
+        f"{max(step_rewards, default=float('nan')):.2f})"
     )
 
 # After training: save the model, persist episode results, and print a summary.
-checkpoint_path = output_dir / "tetris_dqn.pt"
+run_number = 1
+while True:
+    checkpoint_path = output_dir / f"tetris_dqn_{run_number}.pt"
+    results_path = output_dir / f"training_results_{run_number}.npz"
+    if not checkpoint_path.exists() and not results_path.exists():
+        break
+    run_number += 1
+
 torch.save(
     {
         "model_state_dict": model.model.state_dict(),
@@ -263,21 +274,27 @@ torch.save(
     checkpoint_path,
 )
 
-results_path = output_dir / "training_results.npz"
 np.savez(
     results_path,
     episode_rewards=np.asarray(episode_rewards, dtype=np.float32),
+    ale_episode_rewards=np.asarray(episode_environment_rewards, dtype=np.float32),
     episode_lengths=np.asarray(episode_lengths, dtype=np.int32),
     episode_losses=np.asarray(episode_losses_history, dtype=np.float32),
 )
 
 summary_window = min(100, len(episode_rewards))
 recent_rewards = np.asarray(episode_rewards[-summary_window:])
+recent_environment_rewards = np.asarray(
+    episode_environment_rewards[-summary_window:]
+)
 print(
     f"\nTraining complete: episodes={n_episodes} updates={model.steps} "
-    f"mean_reward={np.mean(episode_rewards):.2f} "
-    f"mean_reward_last_{summary_window}={np.mean(recent_rewards):.2f} "
-    f"best_reward={np.max(episode_rewards):.2f}"
+    f"mean_shaped_reward={np.mean(episode_rewards):.2f} "
+    f"mean_ale_reward={np.mean(episode_environment_rewards):.2f} "
+    f"mean_shaped_reward_last_{summary_window}={np.mean(recent_rewards):.2f} "
+    f"mean_ale_reward_last_{summary_window}="
+    f"{np.mean(recent_environment_rewards):.2f} "
+    f"best_shaped_reward={np.max(episode_rewards):.2f}"
 )
 print(f"Saved model checkpoint to {checkpoint_path}")
 print(f"Saved episode results to {results_path}")
