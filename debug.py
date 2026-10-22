@@ -14,6 +14,7 @@ from preprocessing import (
 )
 
 RAW_DISPLAY_SIZE = (480, 630)
+PLAYBACK_FPS = 20
 DEBUG_DATA_DIR = Path("debug_data")
 RAW_CAPTURE_PATH = DEBUG_DATA_DIR / "tetris_raw.png"
 BOARD_CAPTURE_PATH = DEBUG_DATA_DIR / "tetris_board.png"
@@ -112,6 +113,7 @@ def main() -> None:
                         reward,
                         previous_board,
                         current_board,
+                        terminated=terminated,
                     )
                 )
                 recent_rewards.append(reward_value)
@@ -147,7 +149,7 @@ def main() -> None:
             )
             window.blit(make_surface(raw_frame, RAW_DISPLAY_SIZE), (20, 50))
             pygame.display.flip()
-            clock.tick(30)
+            clock.tick(PLAYBACK_FPS)
     finally:
         env.close()
         pygame.quit()

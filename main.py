@@ -145,7 +145,7 @@ print(
     f"loss={model.loss_fn.__class__.__name__}"
 )
 print(
-    "Rewards: shaped reward = ALE reward + line-clear bonus "
+    "Rewards: shaped reward = ALE reward + survival bonus "
     "- hole/height/bumpiness penalties"
 )
 
@@ -198,6 +198,7 @@ for episode in tqdm(range(n_episodes)):
                 environment_reward,
                 obs,
                 next_obs,
+                terminated=terminated,
             )
         )
         cumulative_environment_reward += environment_reward

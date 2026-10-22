@@ -2,8 +2,10 @@ import numpy as np
 
 from rewards import (
     RewardCalculator,
+    SURVIVAL_REWARD,
     SettledBoardTracker,
     count_holes,
+    max_height,
     reward_features,
 )
 
@@ -15,8 +17,8 @@ def board_from_rows(*rows: str) -> np.ndarray:
         dtype=np.bool_,
     )
 
-
-def test_empty_board_has_no_holes() -> None:
+# Tests
+def empty_board_has_no_holes() -> None:
     board = board_from_rows(
         "....",
         "....",
@@ -27,7 +29,7 @@ def test_empty_board_has_no_holes() -> None:
     assert count_holes(board) == 0
 
 
-def test_solid_stack_has_no_holes() -> None:
+def solid_stack_has_no_holes() -> None:
     board = board_from_rows(
         "....",
         ".#..",
@@ -38,7 +40,7 @@ def test_solid_stack_has_no_holes() -> None:
     assert count_holes(board) == 0
 
 
-def test_supported_overhang_counts_as_half_a_hole() -> None:
+def supported_overhang_counts_as_half_a_hole() -> None:
     board = board_from_rows(
         "....",
         "##..",
@@ -49,7 +51,7 @@ def test_supported_overhang_counts_as_half_a_hole() -> None:
     assert count_holes(board) == 0.5
 
 
-def test_supported_overhangs_count_as_half_each() -> None:
+def supported_overhangs_count_as_half_each() -> None:
     board = board_from_rows(
         "##..",
         "#...",
@@ -62,7 +64,7 @@ def test_supported_overhangs_count_as_half_each() -> None:
     assert count_holes(board) == 1.0
 
 
-def test_holes_are_counted_across_columns() -> None:
+def holes_are_counted_across_columns() -> None:
     board = board_from_rows(
         "#.#",
         "###",
@@ -73,7 +75,7 @@ def test_holes_are_counted_across_columns() -> None:
     assert count_holes(board) == 1.0
 
 
-def test_hole_count_on_real_board() -> None:
+def hole_count_on_real_board() -> None:
     board = board_from_rows(
         "..........",
         ".........#",
@@ -86,7 +88,7 @@ def test_hole_count_on_real_board() -> None:
     assert count_holes(board) == 6.5
 
 
-def test_hole_count_on_real_board_2() -> None:
+def hole_count_on_real_board_2() -> None:
     board = board_from_rows(
         "........##",
         ".........#",
@@ -99,7 +101,18 @@ def test_hole_count_on_real_board_2() -> None:
     assert count_holes(board) == 7
 
 
-def test_falling_piece_has_no_holes() -> None:
+def max_height_uses_the_tallest_column() -> None:
+    board = board_from_rows(
+        "..........",
+        "..........",
+        ".#........",
+        "###.......",
+    )
+
+    assert max_height(board) == 2
+
+
+def falling_piece_has_no_holes() -> None:
     board = board_from_rows(
         "..........",
         "..........",
@@ -119,7 +132,7 @@ def test_falling_piece_has_no_holes() -> None:
     assert count_holes(board) == 0
 
 
-def test_falling_piece_has_no_holes_when_offset() -> None:
+def falling_piece_has_no_holes_when_offset() -> None:
     board = board_from_rows(
         "..........",
         "..........",
@@ -139,7 +152,7 @@ def test_falling_piece_has_no_holes_when_offset() -> None:
     assert count_holes(board) == 0
 
 
-def test_falling_piece_does_not_change_reward_features() -> None:
+def falling_piece_does_not_change_reward_features() -> None:
     settled = board_from_rows(
         "..........",
         "..........",
@@ -168,7 +181,7 @@ def test_falling_piece_does_not_change_reward_features() -> None:
     assert reward_features(falling) == reward_features(settled)
 
 
-def test_falling_piece_has_no_shaped_reward() -> None:
+def falling_piece_gets_survival_reward() -> None:
     previous = board_from_rows(
         "..........",
         "..........",
@@ -194,10 +207,111 @@ def test_falling_piece_has_no_shaped_reward() -> None:
     current[5:7, 3:5] = True
     calculator = RewardCalculator(previous)
 
-    assert calculator.calculate(0.0, previous, current) == 0.0
+    assert (
+        calculator.calculate(0.0, previous, current, terminated=False)
+        == SURVIVAL_REWARD
+    )
 
 
-def test_piece_touching_stack_is_still_falling() -> None:
+def losing_step_does_not_get_survival_reward() -> None:
+    previous = board_from_rows(
+        "..........",
+        "..........",
+        "..........",
+        "..........",
+        "..........",
+        "..........",
+        "..........",
+        "..........",
+        "..........",
+        "..........",
+        "..........",
+        "..........",
+        "..........",
+        "..........",
+        "..........",
+        "..........",
+        "..........",
+        "..........",
+        "..........",
+        "..........",
+    )
+    calculator = RewardCalculator(previous)
+
+    assert calculator.calculate(0.0, previous, previous, terminated=True) == 0.0
+
+
+def transient_board_frame_does_not_create_reward_spike() -> None:
+    previous = board_from_rows(
+        "..........",
+        "..........",
+        "..........",
+        "....#.....",
+        "....#.....",
+        "....#.....",
+        "....#.....",
+        "....#.....",
+        "....#.....",
+        "....#.....",
+        "....#.....",
+        "....#.....",
+        "....#.....",
+        "....#.....",
+        "....#.....",
+        "....#.....",
+        "....#.....",
+        "....#.....",
+        "....#.....",
+        "....#.....",
+    )
+    transient = previous.copy()
+    transient[3, 4] = False
+    calculator = RewardCalculator(previous)
+
+    assert (
+        calculator.calculate(0.0, previous, transient, terminated=False)
+        == SURVIVAL_REWARD
+    )
+
+
+def connected_spawn_component_does_not_erase_stack() -> None:
+    settled = board_from_rows(
+        "..........",
+        "..........",
+        "..........",
+        "..........",
+        "....#.....",
+        "....#.....",
+        "....#.....",
+        "....#.....",
+        "....#.....",
+        "....#.....",
+        "....#.....",
+        "....#.....",
+        "....#.....",
+        "....#.....",
+        "....#.....",
+        "....#.....",
+        "....#.....",
+        "....#.....",
+        "....#.....",
+        "....#.....",
+        "....#.....",
+        "....#.....",
+        "....#.....",
+        "....#.....",
+    )
+    current = settled.copy()
+    current[:4, 4] = True
+    calculator = RewardCalculator(settled)
+
+    assert (
+        calculator.calculate(0.0, settled, current, terminated=False)
+        == SURVIVAL_REWARD
+    )
+
+
+def piece_touching_stack_is_still_falling() -> None:
     settled = board_from_rows(
         "..........",
         "..........",
@@ -222,7 +336,7 @@ def test_piece_touching_stack_is_still_falling() -> None:
     assert np.array_equal(tracker.settled, settled)
 
 
-def test_new_spawn_settles_previous_piece() -> None:
+def new_spawn_settles_previous_piece() -> None:
     settled = board_from_rows(
         "..........",
         "..........",
@@ -252,19 +366,23 @@ def test_new_spawn_settles_previous_piece() -> None:
 
 def main() -> None:
     tests = [
-        test_empty_board_has_no_holes,
-        test_solid_stack_has_no_holes,
-        test_supported_overhang_counts_as_half_a_hole,
-        test_supported_overhangs_count_as_half_each,
-        test_holes_are_counted_across_columns,
-        test_hole_count_on_real_board,
-        test_hole_count_on_real_board_2,
-        test_falling_piece_has_no_holes,
-        test_falling_piece_has_no_holes_when_offset,
-        test_falling_piece_does_not_change_reward_features,
-        test_falling_piece_has_no_shaped_reward,
-        test_piece_touching_stack_is_still_falling,
-        test_new_spawn_settles_previous_piece,
+        empty_board_has_no_holes,
+        solid_stack_has_no_holes,
+        supported_overhang_counts_as_half_a_hole,
+        supported_overhangs_count_as_half_each,
+        holes_are_counted_across_columns,
+        hole_count_on_real_board,
+        hole_count_on_real_board_2,
+        max_height_uses_the_tallest_column,
+        falling_piece_has_no_holes,
+        falling_piece_has_no_holes_when_offset,
+        falling_piece_does_not_change_reward_features,
+        falling_piece_gets_survival_reward,
+        losing_step_does_not_get_survival_reward,
+        transient_board_frame_does_not_create_reward_spike,
+        connected_spawn_component_does_not_erase_stack,
+        piece_touching_stack_is_still_falling,
+        new_spawn_settles_previous_piece,
     ]
 
     for test in tests:

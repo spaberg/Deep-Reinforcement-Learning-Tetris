@@ -108,6 +108,7 @@ def main() -> None:
                     reward,
                     obs,
                     next_obs,
+                    terminated=terminated,
                 )
                 ale_reward_total += float(reward)
                 obs = next_obs

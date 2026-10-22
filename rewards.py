@@ -2,11 +2,12 @@ import numpy as np
 
 
 ENVIRONMENT_REWARD_WEIGHT = 1.0
-LINE_CLEARED_REWARD = 1.0
-HOLE_WEIGHT = 0.3
+SURVIVAL_REWARD = 0.01
+BASE_HOLE_WEIGHT = 0.2
 ENCLOSED_HOLE_WEIGHT = 1.0
 OVERHANG_HOLE_WEIGHT = 0.5
-AGGREGATE_HEIGHT_WEIGHT = 0.2
+AGGREGATE_HEIGHT_WEIGHT = 0.1
+MAX_HEIGHT_WEIGHT = 0.2
 BUMPINESS_WEIGHT = 0.05
 SPAWN_ROWS = 4
 
@@ -125,24 +126,10 @@ def aggregate_height(board):
     return int(column_heights(board).sum())
 
 
-def line_cleared(
-    previous_board: np.ndarray,
-    current_board: np.ndarray,
-) -> int:
-    """
-    Estimate lines cleared between two 20x10 binary Tetris boards.
-
-    cells_placed: number of piece cells added during the step.
-    """
-    previous_board = np.asarray(previous_board)
-    current_board = np.asarray(current_board)
-
-    previous_cells = int(np.sum(previous_board))
-    current_cells = int(np.sum(current_board))
-
-    removed_cells = previous_cells - current_cells
-
-    return max(0, removed_cells // 10)
+def max_height(board):
+    """Return the height of the tallest settled column."""
+    heights = column_heights(board)
+    return int(heights.max()) if heights.size else 0
 
 
 def bumpiness(board):
@@ -157,6 +144,7 @@ def reward_features(board: np.ndarray):
     return {
         "holes": count_holes(settled),
         "aggregate_height": aggregate_height(settled),
+        "max_height": max_height(settled),
         "bumpiness": bumpiness(settled),
     }
 
@@ -173,12 +161,19 @@ class SettledBoardTracker:
             else settled_board(initial)
         )
 
-    def update(self, board: np.ndarray) -> np.ndarray:
+    def update(self, board: np.ndarray, environment_reward: float = 0.0) -> np.ndarray:
         current = np.asarray(board, dtype=np.bool_)
         spawned_piece = top_connected_piece(current)
         if np.any(spawned_piece):
-            self.settled = current & ~spawned_piece
-        else:
+            # A falling piece can touch the stack, making the connected
+            # component include settled cells. Do not replace the cached
+            # stack with that component or a transient frame can create a
+            # large artificial improvement in the board features.
+            if not np.any(spawned_piece & self.settled):
+                self.settled = current & ~spawned_piece
+        elif environment_reward > 0:
+            # Positive ALE rewards indicate a line clear, the normal case
+            # where settled cells are legitimately removed.
             self.settled &= current
         return current & ~self.settled
 
@@ -195,9 +190,10 @@ class RewardCalculator:
         environment_reward,
         previous_board: np.ndarray,
         current_board: np.ndarray,
+        terminated: bool,
     ):
         """Calculate the shaped reward for a board transition."""
-        self.board_tracker.update(current_board)
+        self.board_tracker.update(current_board, float(environment_reward))
         current_features = reward_features(self.board_tracker.settled)
 
         delta_holes = (
@@ -207,16 +203,19 @@ class RewardCalculator:
             current_features["aggregate_height"]
             - self.previous_features["aggregate_height"]
         )
+        delta_max_height = (
+            current_features["max_height"] - self.previous_features["max_height"]
+        )
         delta_bumpiness = (
             current_features["bumpiness"] - self.previous_features["bumpiness"]
         )
 
         shaped_reward = (
             ENVIRONMENT_REWARD_WEIGHT * float(environment_reward)
-            + LINE_CLEARED_REWARD
-            * line_cleared(previous_board, current_board)
-            - HOLE_WEIGHT * delta_holes
+            + SURVIVAL_REWARD * float(not terminated)
+            - BASE_HOLE_WEIGHT * delta_holes
             - AGGREGATE_HEIGHT_WEIGHT * delta_height
+            - MAX_HEIGHT_WEIGHT * delta_max_height
             - BUMPINESS_WEIGHT * delta_bumpiness
         )
         self.previous_features = current_features
