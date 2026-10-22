@@ -8,19 +8,69 @@ ENCLOSED_HOLE_WEIGHT = 1.0
 OVERHANG_HOLE_WEIGHT = 0.5
 AGGREGATE_HEIGHT_WEIGHT = 0.2
 BUMPINESS_WEIGHT = 0.05
+SPAWN_ROWS = 4
+
+
+def _get_connected_component(board: np.ndarray, seeds: list) -> np.ndarray:
+    occupied = np.asarray(board, dtype=np.bool_)
+    component = np.zeros_like(occupied)
+    pending = seeds
+
+    while pending:
+        row, column = pending.pop()
+        if component[row, column]:
+            continue
+        component[row, column] = True
+
+        for neighbor_row, neighbor_column in (
+            (row - 1, column),
+            (row + 1, column),
+            (row, column - 1),
+            (row, column + 1),
+        ):
+            if (
+                0 <= neighbor_row < occupied.shape[0]
+                and 0 <= neighbor_column < occupied.shape[1]
+                and occupied[neighbor_row, neighbor_column]
+                and not component[neighbor_row, neighbor_column]
+            ):
+                pending.append((neighbor_row, neighbor_column))
+    return component
+
+
+def settled_board(board: np.ndarray) -> np.ndarray:
+    """Return occupied cells connected to the bottom of the board."""
+    seeds = [
+        (board.shape[0] - 1, column)
+        for column in range(board.shape[1])
+        if board[-1, column]
+    ]
+    return _get_connected_component(board, seeds)
+
+
+def top_connected_piece(board: np.ndarray) -> np.ndarray:
+    """Return the occupied component connected to the spawn area."""
+    seeds = [
+        (row, column)
+        for row in range(min(SPAWN_ROWS, board.shape[0]))
+        for column in range(board.shape[1])
+        if board[row, column]
+    ]
+    return _get_connected_component(board, seeds)
 
 
 def count_holes(board: np.ndarray) -> float:
     """Calculate weighted hole cells, grouping connected cavities."""
+    settled = settled_board(board)
     hole_cells = set()
-    for col in range(board.shape[1]):
-        occupied_rows = np.flatnonzero(board[:, col])
+    for col in range(settled.shape[1]):
+        occupied_rows = np.flatnonzero(settled[:, col])
         if len(occupied_rows):
             top = occupied_rows[0]
             hole_cells.update(
                 (row, col)
-                for row in range(top, board.shape[0])
-                if not board[row, col]
+                for row in range(top, settled.shape[0])
+                if not settled[row, col]
             )
 
     holes = 0.0
@@ -45,8 +95,8 @@ def count_holes(board: np.ndarray) -> float:
             continue
 
         row, col = next(iter(component))
-        enclosed_left = col == 0 or board[row, col - 1]
-        enclosed_right = col == board.shape[1] - 1 or board[row, col + 1]
+        enclosed_left = col == 0 or settled[row, col - 1]
+        enclosed_right = col == settled.shape[1] - 1 or settled[row, col + 1]
         holes += (
             ENCLOSED_HOLE_WEIGHT
             if enclosed_left and enclosed_right
@@ -90,7 +140,6 @@ def line_cleared(
     previous_cells = int(np.sum(previous_board))
     current_cells = int(np.sum(current_board))
 
-    # Each cleared line removes 10 cells.
     removed_cells = previous_cells - current_cells
 
     return max(0, removed_cells // 10)
@@ -101,20 +150,45 @@ def bumpiness(board):
     heights = column_heights(board)
     return int(np.abs(np.diff(heights)).sum())
 
+
 def reward_features(board: np.ndarray):
     """Compute features for the reward function."""
+    settled = settled_board(board)
     return {
-        "holes": count_holes(board),
-        "aggregate_height": aggregate_height(board),
-        "bumpiness": bumpiness(board),
+        "holes": count_holes(settled),
+        "aggregate_height": aggregate_height(settled),
+        "bumpiness": bumpiness(settled),
     }
+
+
+class SettledBoardTracker:
+    """Track settled blocks separately from the currently controlled piece."""
+
+    def __init__(self, initial_board: np.ndarray):
+        initial = np.asarray(initial_board, dtype=np.bool_)
+        spawned_piece = top_connected_piece(initial)
+        self.settled = (
+            initial & ~spawned_piece
+            if np.any(spawned_piece)
+            else settled_board(initial)
+        )
+
+    def update(self, board: np.ndarray) -> np.ndarray:
+        current = np.asarray(board, dtype=np.bool_)
+        spawned_piece = top_connected_piece(current)
+        if np.any(spawned_piece):
+            self.settled = current & ~spawned_piece
+        else:
+            self.settled &= current
+        return current & ~self.settled
 
 
 class RewardCalculator:
     """Calculate shaped rewards while caching features between steps."""
 
     def __init__(self, initial_board: np.ndarray):
-        self.previous_features = reward_features(initial_board)
+        self.board_tracker = SettledBoardTracker(initial_board)
+        self.previous_features = reward_features(self.board_tracker.settled)
 
     def calculate(
         self,
@@ -123,7 +197,8 @@ class RewardCalculator:
         current_board: np.ndarray,
     ):
         """Calculate the shaped reward for a board transition."""
-        current_features = reward_features(current_board)
+        self.board_tracker.update(current_board)
+        current_features = reward_features(self.board_tracker.settled)
 
         delta_holes = (
             current_features["holes"] - self.previous_features["holes"]

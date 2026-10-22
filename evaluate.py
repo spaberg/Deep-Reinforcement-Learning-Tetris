@@ -7,7 +7,7 @@ import gymnasium as gym
 import numpy as np
 import torch
 
-import features
+import rewards
 from model import TetrisAI
 from preprocessing import BOARD_COLUMNS, BOARD_ROWS, extract_board
 
@@ -90,13 +90,13 @@ def main() -> None:
     model.model.load_state_dict(checkpoint["model_state_dict"])
     model.model.eval()
 
-    rewards = []
+    shaped_rewards = []
     ale_rewards = []
     lengths = []
     try:
         for episode in range(args.episodes):
             obs, _ = env.reset()
-            reward_calculator = features.RewardCalculator(obs)
+            reward_calculator = rewards.RewardCalculator(obs)
             terminated = truncated = False
             shaped_reward_total = 0.0
             ale_reward_total = 0.0
@@ -114,7 +114,7 @@ def main() -> None:
                 steps += 1
                 if args.render:
                     time.sleep(args.render_delay)
-            rewards.append(shaped_reward_total)
+            shaped_rewards.append(shaped_reward_total)
             ale_rewards.append(ale_reward_total)
             lengths.append(steps)
             print(
@@ -128,12 +128,12 @@ def main() -> None:
     args.output.parent.mkdir(parents=True, exist_ok=True)
     np.savez(
         args.output,
-        episode_rewards=np.asarray(rewards, dtype=np.float32),
+        episode_rewards=np.asarray(shaped_rewards, dtype=np.float32),
         ale_episode_rewards=np.asarray(ale_rewards, dtype=np.float32),
         episode_lengths=np.asarray(lengths, dtype=np.int32),
     )
     print(
-        f"Evaluation complete: mean_shaped_reward={np.mean(rewards):.2f} "
+        f"Evaluation complete: mean_shaped_reward={np.mean(shaped_rewards):.2f} "
         f"mean_ale_reward={np.mean(ale_rewards):.2f} "
         f"mean_length={np.mean(lengths):.2f}"
     )
