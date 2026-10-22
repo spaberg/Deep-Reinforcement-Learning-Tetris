@@ -1,4 +1,5 @@
 import ale_py
+import features
 import gymnasium as gym
 import numpy as np
 import pygame
@@ -69,6 +70,8 @@ def main() -> None:
 
     env.reset(seed=42)
     raw_frame = require_frame(env.render())
+    previous_board = extract_board(raw_frame)
+    reward_calculator = features.RewardCalculator(previous_board)
     running = True
     paused = False
     rotate_held = False
@@ -101,12 +104,19 @@ def main() -> None:
                     action = 1
 
                 _, reward, terminated, truncated, _ = env.step(action)
-                reward_value = float(reward)
+                raw_frame = require_frame(env.render())
+                current_board = extract_board(raw_frame)
+                reward_value = float(
+                    reward_calculator.calculate(
+                        reward,
+                        previous_board,
+                        current_board,
+                    )
+                )
                 recent_rewards.append(reward_value)
                 episode_reward += reward_value
 
-                raw_frame = require_frame(env.render())
-                print_board(extract_board(raw_frame))
+                print_board(current_board)
                 print(
                     f"Latest rewards: {list(recent_rewards)} | "
                     f"Episode total: {episode_reward}",
@@ -115,8 +125,13 @@ def main() -> None:
 
                 if terminated or truncated:
                     env.reset()
+                    raw_frame = require_frame(env.render())
+                    previous_board = extract_board(raw_frame)
+                    reward_calculator = features.RewardCalculator(previous_board)
                     recent_rewards.clear()
                     episode_reward = 0.0
+                else:
+                    previous_board = current_board
 
             rotate_held = rotate_pressed
             window.fill((255, 255, 255))
