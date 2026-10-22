@@ -5,7 +5,7 @@ Examples:
     .\.venv\Scripts\python.exe main.py --algorithm dqn --timesteps 1000000
     .\.venv\Scripts\python.exe main.py --algorithm clip --timesteps 1000000
     .\.venv\Scripts\python.exe main.py --algorithm penalty --timesteps 1000000
-    .\.venv\Scripts\python.exe main.py --algorithm clip --continue-from artifacts\tetris_ppo_penalty_0 --timesteps 1000000
+    .\.venv\Scripts\python.exe main.py --algorithm penalty --continue-from artifacts\tetris_ppo_penalty_0 --timesteps 1000000
 
 Useful options:
     --algorithm dqn|clip|penalty   Select the training algorithm (default: dqn).
