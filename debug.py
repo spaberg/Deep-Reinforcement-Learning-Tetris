@@ -1,5 +1,5 @@
 import ale_py
-import features
+import rewards
 import gymnasium as gym
 import numpy as np
 import pygame
@@ -72,7 +72,7 @@ def main() -> None:
     env.step(0)
     raw_frame = require_frame(env.render())
     previous_board = extract_board(raw_frame)
-    reward_calculator = features.RewardCalculator(previous_board)
+    reward_calculator = rewards.RewardCalculator(previous_board)
     running = True
     paused = False
     rotate_held = False
@@ -129,7 +129,7 @@ def main() -> None:
                     env.step(0)
                     raw_frame = require_frame(env.render())
                     previous_board = extract_board(raw_frame)
-                    reward_calculator = features.RewardCalculator(previous_board)
+                    reward_calculator = rewards.RewardCalculator(previous_board)
                     recent_rewards.clear()
                     episode_reward = 0.0
                 else:

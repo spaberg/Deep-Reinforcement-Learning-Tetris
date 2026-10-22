@@ -7,7 +7,7 @@ import gymnasium as gym
 import numpy as np
 import torch
 
-import features
+import rewards
 from model import TetrisAI
 from preprocessing import BOARD_COLUMNS, BOARD_ROWS, extract_board
 
@@ -96,7 +96,7 @@ def main() -> None:
     try:
         for episode in range(args.episodes):
             obs, _ = env.reset()
-            reward_calculator = features.RewardCalculator(obs)
+            reward_calculator = rewards.RewardCalculator(obs)
             terminated = truncated = False
             shaped_reward_total = 0.0
             ale_reward_total = 0.0

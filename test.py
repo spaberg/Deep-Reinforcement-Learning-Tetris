@@ -1,6 +1,6 @@
 import numpy as np
 
-from features import (
+from rewards import (
     RewardCalculator,
     SettledBoardTracker,
     count_holes,

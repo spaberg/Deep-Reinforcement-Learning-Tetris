@@ -7,7 +7,7 @@ from tqdm import tqdm
 from model import TetrisAI, ReplayBuffer
 import ale_py
 from preprocessing import BOARD_COLUMNS, BOARD_ROWS, extract_board
-import features
+import rewards
 
 
 class BoardObservation(gym.ObservationWrapper):
@@ -185,7 +185,7 @@ for episode in tqdm(range(n_episodes)):
     cumulative_episode_reward = 0.0
     cumulative_environment_reward = 0.0
     step_rewards = []
-    reward_calculator = features.RewardCalculator(obs)
+    reward_calculator = rewards.RewardCalculator(obs)
 
     while not done:
         step_count += 1
