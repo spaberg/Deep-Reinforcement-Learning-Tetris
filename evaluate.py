@@ -1,3 +1,21 @@
+r"""Evaluate a saved DQN or PPO Tetris checkpoint.
+
+Examples:
+    .\.venv\Scripts\python.exe evaluate.py --algorithm ppo --render
+    .\.venv\Scripts\python.exe evaluate.py --model 1 --render
+
+Useful options:
+    --algorithm dqn|ppo   Select the checkpoint type (default: dqn).
+    --model N             Evaluate artifacts/tetris_<algorithm>_<N>.<suffix> (default: newest checkpoint).
+    --checkpoint PATH     Evaluate an explicit .pt or .zip checkpoint.
+    --episodes N          Number of evaluation episodes (default: 100).
+    --render              Show the game while evaluating.
+    --render-scale N      Scale the rendered game window (default: 3).
+
+If neither --model nor --checkpoint is supplied, the newest checkpoint for
+the selected algorithm is evaluated automatically.
+"""
+
 import argparse
 import re
 from collections import deque
@@ -6,6 +24,7 @@ from typing import Callable
 
 import gymnasium as gym
 import numpy as np
+import pygame
 import torch
 from stable_baselines3 import PPO
 
@@ -25,6 +44,27 @@ class RenderScale(gym.Wrapper):
         if not isinstance(frame, np.ndarray):
             raise RuntimeError("The environment did not return an RGB frame.")
         return np.repeat(np.repeat(frame, self.scale, axis=0), self.scale, axis=1)
+
+
+class EvaluationWindowClosed(Exception):
+    """Signal that the evaluation window was closed by the user."""
+
+
+class CloseOnQuit(gym.Wrapper):
+    def _check_window_events(self) -> None:
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                raise EvaluationWindowClosed
+
+    def reset(self, **kwargs):
+        result = self.env.reset(**kwargs)
+        self._check_window_events()
+        return result
+
+    def step(self, action):
+        result = self.env.step(action)
+        self._check_window_events()
+        return result
 
 
 def find_latest_checkpoint(checkpoint_dir: Path, algorithm: str) -> Path:
@@ -115,6 +155,7 @@ def main() -> None:
     env = make_environment(render_mode=render_mode)
     if args.render:
         env = gym.wrappers.HumanRendering(RenderScale(env, args.render_scale))
+        env = CloseOnQuit(env)
 
     if args.algorithm == "dqn":
         model = load_dqn(checkpoint_path)
@@ -156,6 +197,8 @@ def main() -> None:
                 f"episode={episode + 1}/{args.episodes} "
                 f"reward={shaped_total:.2f} steps={steps}"
             )
+    except EvaluationWindowClosed:
+        print("Evaluation stopped because the window was closed.")
     finally:
         env.close()
 
