@@ -22,11 +22,9 @@ class EpisodeMetricsCallback(BaseCallback):
         self.clip_range = clip_range
         self.progress_formatter = progress_formatter
         self.episode_rewards: list[float] = []
-        self.ale_episode_rewards: list[float] = []
         self.episode_lengths: list[int] = []
         self.episode_losses: list[float] = []
         self.episode_start = 0.0
-        self.current_ale_reward = 0.0
         self.current_step_rewards: list[float] = []
         self.progress_bar = None
         self.last_progress_timestep = 0
@@ -49,7 +47,6 @@ class EpisodeMetricsCallback(BaseCallback):
         for info, reward in zip(infos, rewards):
             shaped_reward = float(reward)
             self.current_step_rewards.append(shaped_reward)
-            self.current_ale_reward += float(info.get("ale_reward", 0.0))
             episode = info.get("episode")
             if episode is not None:
                 elapsed = time.perf_counter() - self.episode_start
@@ -65,14 +62,11 @@ class EpisodeMetricsCallback(BaseCallback):
                         epsilon=None,
                         clip_range=self.clip_range,
                         shaped_reward=float(episode["r"]),
-                        ale_reward=self.current_ale_reward,
                         step_rewards=self.current_step_rewards,
                         ),
                 )
                 self.episode_rewards.append(float(episode["r"]))
                 self.episode_lengths.append(int(episode["l"]))
-                self.ale_episode_rewards.append(self.current_ale_reward)
-                self.current_ale_reward = 0.0
                 self.current_step_rewards.clear()
                 self.episode_start = time.perf_counter()
         return True
@@ -115,9 +109,6 @@ def save_results(
     np.savez(
         output_path,
         episode_rewards=np.asarray(callback.episode_rewards, dtype=np.float32),
-        ale_episode_rewards=np.asarray(
-            callback.ale_episode_rewards, dtype=np.float32
-        ),
         episode_lengths=np.asarray(callback.episode_lengths, dtype=np.int32),
         episode_losses=np.asarray(callback.episode_losses, dtype=np.float32),
     )

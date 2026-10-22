@@ -40,7 +40,6 @@ def format_episode_progress(
     epsilon: float | None,
     clip_range: float | None,
     shaped_reward: float,
-    ale_reward: float,
     step_rewards: Sequence[float],
 ) -> str:
     epsilon_text = f"{epsilon:.3f}" if epsilon is not None else "n/a"
@@ -49,7 +48,7 @@ def format_episode_progress(
         f"episode={episode} steps={steps} updates={updates} "
         f"time={elapsed:.2f}s loss={loss:.7f} "
         f"epsilon={epsilon_text} clip_range={clip_text} "
-        f"shaped_reward={shaped_reward:.2f} ale_reward={ale_reward:.2f} "
+        f"reward={shaped_reward:.2f} "
         f"step_reward_range=("
         f"{min(step_rewards, default=float('nan')):.2f},"
         f"{max(step_rewards, default=float('nan')):.2f})"
@@ -145,7 +144,6 @@ def train_dqn(args: argparse.Namespace) -> None:
     agent = DQNAgent(env, model)
     replay_buffer = ReplayBuffer(capacity=10000)
     episode_rewards = []
-    ale_rewards = []
     episode_lengths = []
     episode_losses = []
 
@@ -162,7 +160,6 @@ def train_dqn(args: argparse.Namespace) -> None:
                 seed=args.seed if total_steps == 0 else None
             )
             shaped_total = 0.0
-            ale_total = 0.0
             losses = []
             step_rewards = []
             steps = 0
@@ -172,11 +169,10 @@ def train_dqn(args: argparse.Namespace) -> None:
                 and total_steps < args.timesteps
             ):
                 action = agent.get_action(observation)
-                next_observation, shaped_reward, terminated, truncated, info = (
+                next_observation, shaped_reward, terminated, truncated, _ = (
                     env.step(action)
                 )
                 shaped_reward = float(shaped_reward)
-                environment_reward = float(info["ale_reward"])
                 step_rewards.append(shaped_reward)
                 replay_buffer.add(
                     observation,
@@ -192,14 +188,12 @@ def train_dqn(args: argparse.Namespace) -> None:
                         )
                     )
                 shaped_total += shaped_reward
-                ale_total += environment_reward
                 steps += 1
                 total_steps += 1
                 progress_bar.update(1)
                 observation = next_observation
             if terminated or truncated:
                 episode_rewards.append(shaped_total)
-                ale_rewards.append(ale_total)
                 episode_lengths.append(steps)
                 episode_losses.append(np.mean(losses) if losses else np.nan)
                 agent.decay_epsilon()
@@ -212,7 +206,6 @@ def train_dqn(args: argparse.Namespace) -> None:
                     epsilon=agent.epsilon,
                     clip_range=None,
                     shaped_reward=shaped_total,
-                    ale_reward=ale_total,
                     step_rewards=step_rewards,
                 ))
     finally:
@@ -244,7 +237,6 @@ def train_dqn(args: argparse.Namespace) -> None:
         results_path,
         algorithm=np.asarray("dqn"),
         episode_rewards=np.asarray(episode_rewards, dtype=np.float32),
-        ale_episode_rewards=np.asarray(ale_rewards, dtype=np.float32),
         episode_lengths=np.asarray(episode_lengths, dtype=np.int32),
         episode_losses=np.asarray(episode_losses, dtype=np.float32),
     )

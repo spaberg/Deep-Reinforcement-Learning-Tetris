@@ -126,24 +126,21 @@ def main() -> None:
         get_action = lambda observation: ppo_action(model, observation)
 
     shaped_rewards = []
-    ale_rewards = []
     lengths = []
     try:
         for episode in range(args.episodes):
             observation, _ = env.reset()
             shaped_total = 0.0
-            ale_total = 0.0
             steps = 0
             terminated = truncated = False
             recent_rewards = deque(maxlen=15)
             while not (terminated or truncated):
                 action = get_action(observation)
-                next_observation, shaped_step_reward, terminated, truncated, info = (
+                next_observation, shaped_step_reward, terminated, truncated, _ = (
                     env.step(action)
                 )
                 shaped_step_reward = float(shaped_step_reward)
                 shaped_total += shaped_step_reward
-                ale_total += float(info["ale_reward"])
                 if args.render:
                     recent_rewards.append(float(shaped_step_reward))
                     print(
@@ -154,12 +151,10 @@ def main() -> None:
                 observation = next_observation
                 steps += 1
             shaped_rewards.append(shaped_total)
-            ale_rewards.append(ale_total)
             lengths.append(steps)
             print(
                 f"episode={episode + 1}/{args.episodes} "
-                f"shaped_reward={shaped_total:.2f} "
-                f"ale_reward={ale_total:.2f} steps={steps}"
+                f"reward={shaped_total:.2f} steps={steps}"
             )
     finally:
         env.close()
@@ -169,7 +164,6 @@ def main() -> None:
         args.output,
         algorithm=np.asarray(args.algorithm),
         episode_rewards=np.asarray(shaped_rewards, dtype=np.float32),
-        ale_episode_rewards=np.asarray(ale_rewards, dtype=np.float32),
         episode_lengths=np.asarray(lengths, dtype=np.int32),
     )
     print(f"Evaluated {args.algorithm.upper()} checkpoint {checkpoint_path}")

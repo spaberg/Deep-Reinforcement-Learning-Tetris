@@ -39,13 +39,11 @@ class ShapedReward(gym.Wrapper):
         super().__init__(env)
         self.reward_calculator: rewards.RewardCalculator | None = None
         self.previous_observation: np.ndarray | None = None
-        self.ale_episode_reward = 0.0
 
     def reset(self, **kwargs):
         observation, info = self.env.reset(**kwargs)
         self.reward_calculator = rewards.RewardCalculator(observation)
         self.previous_observation = observation
-        self.ale_episode_reward = 0.0
         return observation, info
 
     def step(self, action):
@@ -64,11 +62,6 @@ class ShapedReward(gym.Wrapper):
             terminated=terminated,
         )
         self.previous_observation = next_observation
-        info = dict(info)
-        info["ale_reward"] = float(reward)
-        self.ale_episode_reward += float(reward)
-        if terminated or truncated:
-            info["ale_episode_reward"] = self.ale_episode_reward
         return next_observation, shaped_reward, terminated, truncated, info
 
 
