@@ -1,18 +1,59 @@
 import numpy as np
 
 
-def count_holes(board):
-    """Count empty cells with an occupied cell above them."""
-    holes = 0
+ENVIRONMENT_REWARD_WEIGHT = 1.0
+LINE_CLEARED_REWARD = 1.0
+HOLE_WEIGHT = 0.3
+ENCLOSED_HOLE_WEIGHT = 1.0
+OVERHANG_HOLE_WEIGHT = 0.5
+AGGREGATE_HEIGHT_WEIGHT = 0.2
+BUMPINESS_WEIGHT = 0.05
 
+
+def count_holes(board: np.ndarray) -> float:
+    """Calculate weighted hole cells, grouping connected cavities."""
+    hole_cells = set()
     for col in range(board.shape[1]):
         occupied_rows = np.flatnonzero(board[:, col])
-
         if len(occupied_rows):
             top = occupied_rows[0]
-            holes += np.count_nonzero(board[top:, col] == 0)
+            hole_cells.update(
+                (row, col)
+                for row in range(top, board.shape[0])
+                if not board[row, col]
+            )
 
-    return int(holes)
+    holes = 0.0
+    while hole_cells:
+        component = {hole_cells.pop()}
+        pending = list(component)
+        while pending:
+            row, col = pending.pop()
+            for neighbor in (
+                (row - 1, col),
+                (row + 1, col),
+                (row, col - 1),
+                (row, col + 1),
+            ):
+                if neighbor in hole_cells:
+                    hole_cells.remove(neighbor)
+                    component.add(neighbor)
+                    pending.append(neighbor)
+
+        if len(component) > 1:
+            holes += len(component) * ENCLOSED_HOLE_WEIGHT
+            continue
+
+        row, col = next(iter(component))
+        enclosed_left = col == 0 or board[row, col - 1]
+        enclosed_right = col == board.shape[1] - 1 or board[row, col + 1]
+        holes += (
+            ENCLOSED_HOLE_WEIGHT
+            if enclosed_left and enclosed_right
+            else OVERHANG_HOLE_WEIGHT
+        )
+
+    return holes
 
 
 def column_heights(board):
@@ -60,7 +101,7 @@ def bumpiness(board):
     heights = column_heights(board)
     return int(np.abs(np.diff(heights)).sum())
 
-def reward_features(board):
+def reward_features(board: np.ndarray):
     """Compute features for the reward function."""
     return {
         "holes": count_holes(board),
@@ -96,11 +137,12 @@ class RewardCalculator:
         )
 
         shaped_reward = (
-            float(environment_reward)
-            + line_cleared(previous_board, current_board)
-            - 0.3 * delta_holes
-            - 0.2 * delta_height
-            - 0.05 * delta_bumpiness
+            ENVIRONMENT_REWARD_WEIGHT * float(environment_reward)
+            + LINE_CLEARED_REWARD
+            * line_cleared(previous_board, current_board)
+            - HOLE_WEIGHT * delta_holes
+            - AGGREGATE_HEIGHT_WEIGHT * delta_height
+            - BUMPINESS_WEIGHT * delta_bumpiness
         )
         self.previous_features = current_features
         return shaped_reward

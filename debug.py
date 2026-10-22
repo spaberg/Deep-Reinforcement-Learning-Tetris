@@ -2,6 +2,7 @@ import ale_py
 import gymnasium as gym
 import numpy as np
 import pygame
+from collections import deque
 from pathlib import Path
 from preprocessing import (
     BOARD_BOTTOM,
@@ -70,6 +71,9 @@ def main() -> None:
     raw_frame = require_frame(env.render())
     running = True
     paused = False
+    rotate_held = False
+    recent_rewards = deque(maxlen=10)
+    episode_reward = 0.0
     try:
         while running:
             for event in pygame.event.get():
@@ -81,21 +85,40 @@ def main() -> None:
                     elif paused and event.key == pygame.K_s:
                         save_observation(raw_frame, extract_board(raw_frame))
 
+            keys = pygame.key.get_pressed()
+            rotate_pressed = (
+                keys[pygame.K_UP] or keys[pygame.K_w] or keys[pygame.K_SPACE]
+            )
             if not paused:
-                keys = pygame.key.get_pressed()
                 action = 0
-                if keys[pygame.K_LEFT] or keys[pygame.K_a]: action = 3
-                elif keys[pygame.K_RIGHT] or keys[pygame.K_d]: action = 2
-                elif keys[pygame.K_DOWN] or keys[pygame.K_s]: action = 4
-                elif keys[pygame.K_SPACE]: action = 1
+                if keys[pygame.K_LEFT] or keys[pygame.K_a]:
+                    action = 3
+                elif keys[pygame.K_RIGHT] or keys[pygame.K_d]:
+                    action = 2
+                elif keys[pygame.K_DOWN] or keys[pygame.K_s]:
+                    action = 4
+                elif rotate_pressed and not rotate_held:
+                    action = 1
 
-                _, _, terminated, truncated, _ = env.step(action)
-                if terminated or truncated:
-                    env.reset()
+                _, reward, terminated, truncated, _ = env.step(action)
+                reward_value = float(reward)
+                recent_rewards.append(reward_value)
+                episode_reward += reward_value
 
                 raw_frame = require_frame(env.render())
                 print_board(extract_board(raw_frame))
+                print(
+                    f"Latest rewards: {list(recent_rewards)} | "
+                    f"Episode total: {episode_reward}",
+                    flush=True,
+                )
 
+                if terminated or truncated:
+                    env.reset()
+                    recent_rewards.clear()
+                    episode_reward = 0.0
+
+            rotate_held = rotate_pressed
             window.fill((255, 255, 255))
             window.blit(
                 font.render(
