@@ -21,14 +21,16 @@ training results are saved under algorithm-specific directories:
 `artifacts/checkpoints/penalty`.
 
 To continue training an existing checkpoint, pass it with
-`--continue-from`. The `--timesteps` value is the additional training budget,
+`--continue` using only the checkpoint filename. The checkpoint is
+selected from the directory for the chosen algorithm. The `--timesteps` value
+is the additional training budget,
 and the continuation is saved using the next available run number, so the
 source checkpoint is not overwritten:
 
 ```powershell
 .\.venv\Scripts\python.exe main.py `
     --algorithm clip `
-    --continue-from artifacts\checkpoints\clip\tetris_ppo_clip_0.zip `
+    --continue tetris_ppo_clip_0.zip `
     --timesteps 1000000
 ```
 

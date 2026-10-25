@@ -5,13 +5,13 @@ Examples:
     .\.venv\Scripts\python.exe main.py --algorithm dqn --timesteps 1000000
     .\.venv\Scripts\python.exe main.py --algorithm clip --timesteps 1000000
     .\.venv\Scripts\python.exe main.py --algorithm penalty --timesteps 1000000
-    .\.venv\Scripts\python.exe main.py --algorithm penalty --continue-from artifacts\checkpoints\penalty\tetris_ppo_penalty_0.zip --timesteps 1000000
+    .\.venv\Scripts\python.exe main.py --algorithm penalty --continue tetris_ppo_penalty_0.zip --timesteps 1000000
 
 Useful options:
     --algorithm dqn|clip|penalty   Select the training algorithm (default: dqn).
     --timesteps N         Set the environment-step budget (default: 1000000).
     --output-dir PATH     Save checkpoints and results under PATH.
-    --continue-from PATH  Resume a checkpoint and save the continuation as a new run.
+    --continue NAME       Resume a training from a checkpoint.
     --seed N              Use a reproducible random seed.
 
 DQN checkpoints are saved under checkpoints/DQN, while PPO checkpoints are
@@ -122,9 +122,10 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--timesteps", type=int, default=1_000_000)
     parser.add_argument(
-        "--continue-from",
-        type=Path,
-        help="Resume this checkpoint instead of creating a new model.",
+        "--continue",
+        dest="continue_from",
+        metavar="NAME",
+        help="Checkpoint filename in the selected algorithm's checkpoint directory.",
     )
     parser.add_argument(
         "--output-dir",
@@ -137,6 +138,16 @@ def parse_args() -> argparse.Namespace:
         args.algorithm = "clip"
     if args.timesteps < 1:
         parser.error("--timesteps must be at least 1.")
+    if args.continue_from is not None:
+        checkpoint_name = Path(args.continue_from)
+        if checkpoint_name.name != args.continue_from:
+            parser.error(
+                "--continue must be a checkpoint filename, not a path."
+            )
+        args.continue_from = (
+            artifact_directory(args.output_dir, args.algorithm)
+            / checkpoint_name
+        )
     return args
 
 
