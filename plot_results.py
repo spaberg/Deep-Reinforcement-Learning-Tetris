@@ -4,6 +4,8 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 
+from environment import artifact_directory
+
 """
 python plot_results.py --algorithm dqn
 python plot_results.py --algorithm clip
@@ -11,7 +13,7 @@ python plot_results.py --algorithm penalty
 """
 
 def default_results_path(algorithm: str) -> Path:
-    output_dir = Path("artifacts")
+    output_dir = artifact_directory(Path("artifacts"), algorithm)
     stems = (
         ("dqn",)
         if algorithm == "dqn"
@@ -50,7 +52,7 @@ def main() -> None:
         "results",
         nargs="?",
         type=Path,
-        default="artifacts/training_results_ppo_penalty_1.npz",
+        default=None,
         help="Path to the results .npz file.",
     )
     parser.add_argument(

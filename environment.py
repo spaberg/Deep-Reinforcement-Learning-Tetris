@@ -76,6 +76,12 @@ def make_environment(
     return gym.wrappers.RecordEpisodeStatistics(env)
 
 
+def artifact_directory(output_dir: Path, algorithm: str) -> Path:
+    """Return the checkpoint directory for an algorithm."""
+    directory_name = "DQN" if algorithm == "dqn" else algorithm
+    return output_dir / "checkpoints" / directory_name
+
+
 def next_run_number(output_dir: Path, algorithm: str) -> int:
     run_number = 0
     while (

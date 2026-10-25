@@ -6,7 +6,7 @@ Examples:
 
 Useful options:
     --algorithm dqn|clip|penalty   Select the checkpoint type (default: dqn).
-    --model N             Evaluate artifacts/tetris_<algorithm>_<N>.<suffix> (default: newest checkpoint).
+    --model N             Evaluate the numbered checkpoint for the selected algorithm.
     --checkpoint PATH     Evaluate an explicit .pt or .zip checkpoint.
     --episodes N          Number of evaluation episodes (default: 100).
     --render              Show the game while evaluating.
@@ -29,7 +29,7 @@ import torch
 from stable_baselines3 import PPO
 
 from DQN import TetrisAI
-from environment import make_environment
+from environment import artifact_directory, make_environment
 
 
 class RenderScale(gym.Wrapper):
@@ -159,8 +159,9 @@ def main() -> None:
             stems = ("ppo_clip", "ppo")
         else:
             stems = ("ppo_penalty",)
+        checkpoint_dir = artifact_directory(Path("artifacts"), args.algorithm)
         candidates = [
-            Path("artifacts") / f"tetris_{stem}_{args.model}.{suffix}"
+            checkpoint_dir / f"tetris_{stem}_{args.model}.{suffix}"
             for stem in stems
         ]
         checkpoint_path = next(
@@ -168,7 +169,10 @@ def main() -> None:
             candidates[0],
         )
     else:
-        checkpoint_path = find_latest_checkpoint(Path("artifacts"), args.algorithm)
+        checkpoint_path = find_latest_checkpoint(
+            artifact_directory(Path("artifacts"), args.algorithm),
+            args.algorithm,
+        )
 
     render_mode = "rgb_array" if args.render else None
     env = make_environment(render_mode=render_mode)

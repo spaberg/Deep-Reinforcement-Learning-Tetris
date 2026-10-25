@@ -15,11 +15,10 @@ Install the project dependencies with `uv sync`, then select the algorithm:
 .\.venv\Scripts\python.exe main.py --algorithm penalty --timesteps 1000000
 ```
 
-DQN remains the default when `--algorithm` is omitted. DQN checkpoints use
-`artifacts/tetris_dqn_<run>.pt`; PPO-clip and PPO-penalty checkpoints use
-`artifacts/tetris_ppo_clip_<run>.zip` and `artifacts/tetris_ppo_penalty_<run>.zip`.
-Training result files use the matching
-`training_results_<algorithm>_<run>.npz` naming scheme.
+DQN remains the default when `--algorithm` is omitted. Checkpoints and
+training results are saved under algorithm-specific directories:
+`artifacts/checkpoints/DQN`, `artifacts/checkpoints/clip`, and
+`artifacts/checkpoints/penalty`.
 
 To continue training an existing checkpoint, pass it with
 `--continue-from`. The `--timesteps` value is the additional training budget,
@@ -29,7 +28,7 @@ source checkpoint is not overwritten:
 ```powershell
 .\.venv\Scripts\python.exe main.py `
     --algorithm clip `
-    --continue-from artifacts\tetris_ppo_clip_0.zip `
+    --continue-from artifacts\checkpoints\clip\tetris_ppo_clip_0.zip `
     --timesteps 1000000
 ```
 
@@ -61,5 +60,5 @@ PPO-clip for compatibility.
 ## Plotting
 
 ```powershell
-.\.venv\Scripts\python.exe plot_results.py artifacts/training_results_dqn_0.npz
+.\.venv\Scripts\python.exe plot_results.py artifacts\checkpoints\DQN\training_results_dqn_0.npz
 ```
