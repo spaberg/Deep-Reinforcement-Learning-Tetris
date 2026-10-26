@@ -10,21 +10,19 @@ class TetrisNet(nn.Module):
 
         self.features = nn.Sequential(
             # Input: (B, 1, 20, 10)
-            nn.Conv2d(in_channels, 8, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(in_channels, 32, kernel_size=3, stride=1, padding=1),
             nn.ReLU(),
-            # Output: (B, 8, 10, 5)
-            nn.Conv2d(8, 16, kernel_size=3, stride=2, padding=1),
+            # Output: (B, 32, 20, 10)
+            nn.Conv2d(32, 64, kernel_size=3, stride=1, padding=1),
             nn.ReLU(),
-            # Output: (B, 16, 5, 3)
-            nn.AdaptiveAvgPool2d((2, 1)),
-            # Output: (B, 16, 2, 1)
+            # Output: (B, 64, 20, 10)
         )
 
         self.head = nn.Sequential(
             nn.Flatten(),
-            nn.Linear(16 * 2 * 1, 32),
+            nn.Linear(64 * 20 * 10, 256),
             nn.ReLU(),
-            nn.Linear(32, n_actions),
+            nn.Linear(256, n_actions),
         )
 
     def forward(self, x):

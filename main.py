@@ -62,10 +62,10 @@ class DQNAgent:
     def __init__(self, env, model: TetrisAI):
         self.env = env
         self.model = model
-        self.discount_factor = 0.99
+        self.discount_factor = 0.97
         self.epsilon = 1.0
         self.epsilon_decay = 0.001
-        self.final_epsilon = 0.05
+        self.final_epsilon = 0.1
 
     def get_action(self, observation: np.ndarray) -> int:
         if np.random.random() < self.epsilon:
@@ -148,8 +148,8 @@ def train_dqn(args: argparse.Namespace) -> None:
     if args.continue_from is None:
         model = TetrisAI(
             batch_size=32,
-            target_update_frequency=1000,
-            learning_rate=1e-4,
+            target_update_frequency=500,
+            learning_rate=5e-4,
             n_actions=env.action_space.n,
         )
     else:
@@ -182,7 +182,7 @@ def train_dqn(args: argparse.Namespace) -> None:
     agent = DQNAgent(env, model)
     if args.continue_from is not None:
         agent.epsilon = checkpoint["epsilon"]
-    replay_buffer = ReplayBuffer(capacity=10000)
+    replay_buffer = ReplayBuffer(capacity=50000)
     episode_rewards = []
     episode_lengths = []
     episode_losses = []

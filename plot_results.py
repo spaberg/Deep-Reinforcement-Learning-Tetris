@@ -50,7 +50,7 @@ def main() -> None:
         "results",
         nargs="?",
         type=Path,
-        default="artifacts/training_results_ppo_penalty_1.npz",
+        default="artifacts/training_results_dqn_6.npz",
         help="Path to the results .npz file.",
     )
     parser.add_argument(
