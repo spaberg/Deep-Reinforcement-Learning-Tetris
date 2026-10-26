@@ -5,18 +5,18 @@ Examples:
     .\.venv\Scripts\python.exe main.py --algorithm dqn --timesteps 1000000
     .\.venv\Scripts\python.exe main.py --algorithm clip --timesteps 1000000
     .\.venv\Scripts\python.exe main.py --algorithm penalty --timesteps 1000000
-    .\.venv\Scripts\python.exe main.py --algorithm penalty --continue-from artifacts\tetris_ppo_penalty_0 --timesteps 1000000
+    .\.venv\Scripts\python.exe main.py --algorithm penalty --continue tetris_ppo_penalty_0.zip --timesteps 1000000
 
 Useful options:
     --algorithm dqn|clip|penalty   Select the training algorithm (default: dqn).
     --timesteps N         Set the environment-step budget (default: 1000000).
     --output-dir PATH     Save checkpoints and results under PATH.
-    --continue-from PATH  Resume a checkpoint and save the continuation as a new run.
+    --continue NAME       Resume a training from a checkpoint.
     --seed N              Use a reproducible random seed.
 
-DQN checkpoints are saved as tetris_dqn_<run>.pt. PPO checkpoints are saved
-as tetris_ppo_clip_<run>.zip or tetris_ppo_penalty_<run>.zip. Training results use the matching
-training_results_<algorithm>_<run>.npz naming scheme.
+DQN checkpoints are saved under checkpoints/DQN, while PPO checkpoints are
+saved under checkpoints/clip or checkpoints/penalty. Training results are
+saved alongside their matching checkpoint.
 """
 
 import argparse
@@ -30,7 +30,7 @@ import torch
 from tqdm import tqdm
 
 from DQN import ReplayBuffer, TetrisAI
-from environment import make_environment, next_run_number
+from environment import artifact_directory, make_environment, next_run_number
 
 
 def format_episode_progress(
@@ -122,9 +122,10 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--timesteps", type=int, default=1_000_000)
     parser.add_argument(
-        "--continue-from",
-        type=Path,
-        help="Resume this checkpoint instead of creating a new model.",
+        "--continue",
+        dest="continue_from",
+        metavar="NAME",
+        help="Checkpoint filename in the selected algorithm's checkpoint directory.",
     )
     parser.add_argument(
         "--output-dir",
@@ -137,11 +138,22 @@ def parse_args() -> argparse.Namespace:
         args.algorithm = "clip"
     if args.timesteps < 1:
         parser.error("--timesteps must be at least 1.")
+    if args.continue_from is not None:
+        checkpoint_name = Path(args.continue_from)
+        if checkpoint_name.name != args.continue_from:
+            parser.error(
+                "--continue must be a checkpoint filename, not a path."
+            )
+        args.continue_from = (
+            artifact_directory(args.output_dir, args.algorithm)
+            / checkpoint_name
+        )
     return args
 
 
 def train_dqn(args: argparse.Namespace) -> None:
-    args.output_dir.mkdir(parents=True, exist_ok=True)
+    output_dir = artifact_directory(args.output_dir, "dqn")
+    output_dir.mkdir(parents=True, exist_ok=True)
     env = make_environment()
     if not isinstance(env.action_space, gym.spaces.Discrete):
         raise TypeError("Tetris requires a discrete action space.")
@@ -251,9 +263,9 @@ def train_dqn(args: argparse.Namespace) -> None:
     finally:
         progress_bar.close()
 
-    run_number = next_run_number(args.output_dir, "dqn")
-    checkpoint_path = args.output_dir / f"tetris_dqn_{run_number}.pt"
-    results_path = args.output_dir / f"training_results_dqn_{run_number}.npz"
+    run_number = next_run_number(output_dir, "dqn")
+    checkpoint_path = output_dir / f"tetris_dqn_{run_number}.pt"
+    results_path = output_dir / f"training_results_dqn_{run_number}.npz"
     torch.save(
         {
             "algorithm": "dqn",
@@ -290,7 +302,8 @@ def train_ppo(args: argparse.Namespace) -> None:
     from PPOPenalty import PPOPenalty
     from stable_baselines3 import PPO as StablePPO
 
-    args.output_dir.mkdir(parents=True, exist_ok=True)
+    output_dir = artifact_directory(args.output_dir, args.algorithm)
+    output_dir.mkdir(parents=True, exist_ok=True)
     env = make_environment()
     resumed = args.continue_from is not None
     if args.continue_from is not None:
@@ -338,9 +351,9 @@ def train_ppo(args: argparse.Namespace) -> None:
         callback=callback,
         reset_num_timesteps=not resumed,
     )
-    run_number = next_run_number(args.output_dir, f"ppo_{args.algorithm}")
-    checkpoint_path = args.output_dir / f"tetris_ppo_{args.algorithm}_{run_number}"
-    results_path = args.output_dir / f"training_results_ppo_{args.algorithm}_{run_number}.npz"
+    run_number = next_run_number(output_dir, f"ppo_{args.algorithm}")
+    checkpoint_path = output_dir / f"tetris_ppo_{args.algorithm}_{run_number}"
+    results_path = output_dir / f"training_results_ppo_{args.algorithm}_{run_number}.npz"
     model.save(checkpoint_path)
     save_results(results_path, callback)
     env.close()
