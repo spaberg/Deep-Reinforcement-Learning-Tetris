@@ -1,4 +1,4 @@
-# SSY340 Deep Reinforcement Learning Project
+# Deep Reinforcement Learning Tetris
 
 The project trains and evaluates Tetris agents with DQN, PPO-clip, or PPO-penalty.
 All algorithms use the same board preprocessing, Tetris environment, and shaped
